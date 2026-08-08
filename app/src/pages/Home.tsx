@@ -7,7 +7,7 @@ import {
 import { Link } from 'react-router-dom';
 import { db } from '@/services/storage';
 import { useAppStore } from '@/stores/app-store';
-import { getPlatformTrialTotal, hasPlatformTrialKey, hasValidUserAPIKey } from '@/lib/config';
+import { getPlatformTrialTotal, hasPlatformTrialService, hasValidUserAPIKey } from '@/lib/config';
 import { cn } from '@/lib/utils';
 import { loadDemoData, ensureEmptyPatient, wipeRecordsOnly } from '@/services/seed';
 import { importFromFile } from '@/services/data-io';
@@ -102,7 +102,7 @@ export default function Home() {
   const name = patient?.name ?? '朋友';
   const conditions = patient?.conditions ?? [];
   const userKeyOk = hasValidUserAPIKey();
-  const platformTrialReady = !userKeyOk && hasPlatformTrialKey();
+  const platformTrialReady = !userKeyOk && hasPlatformTrialService();
   const hasAnyData = (vitals?.length ?? 0) > 0;
 
   return (

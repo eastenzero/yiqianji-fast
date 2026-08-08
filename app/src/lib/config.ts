@@ -162,20 +162,15 @@ function readLocalStorage(): Partial<RuntimeConfig> {
 }
 
 function readEnv(): Partial<RuntimeConfig> {
-  // Vite 注入的 env 变量
-  const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env || {};
+  // 必须静态访问 Vite 变量。动态枚举 import.meta.env 会把所有 VITE_* 值打进前端包，
+  // 容易误带入本地遗留的敏感配置。
   return {
-    provider: env.VITE_AI_PROVIDER as ProviderKey | undefined,
-    qwenApiKey: env.VITE_QWEN_API_KEY,
-    qwenBaseUrl: env.VITE_QWEN_BASE_URL,
-    qwenTextModel: env.VITE_QWEN_TEXT_MODEL,
-    qwenVlModel: env.VITE_QWEN_VL_MODEL,
+    provider: import.meta.env.VITE_AI_PROVIDER as ProviderKey | undefined,
+    qwenApiKey: import.meta.env.VITE_QWEN_API_KEY,
+    qwenBaseUrl: import.meta.env.VITE_QWEN_BASE_URL,
+    qwenTextModel: import.meta.env.VITE_QWEN_TEXT_MODEL,
+    qwenVlModel: import.meta.env.VITE_QWEN_VL_MODEL,
   };
-}
-
-function readEnvValue(key: string): string {
-  const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env || {};
-  return env[key] || '';
 }
 
 export function getRuntimeConfig(): RuntimeConfig {
@@ -250,13 +245,16 @@ export function getPlatformTrialRemaining(): number {
   return Math.max(0, TRIAL_TOTAL - getPlatformTrialUsed());
 }
 
-export function hasPlatformTrialKey(): boolean {
-  const key = readEnvValue('VITE_TRIAL_QWEN_API_KEY') || readEnvValue('VITE_QWEN_API_KEY');
-  return !!key && key.startsWith('sk-');
+export function getPlatformTrialApiUrl(): string {
+  return import.meta.env.VITE_TRIAL_AI_API_BASE || '';
+}
+
+export function hasPlatformTrialService(): boolean {
+  return Boolean(getPlatformTrialApiUrl());
 }
 
 export function canUsePlatformTrial(): boolean {
-  return !hasValidUserAPIKey() && hasPlatformTrialKey() && getPlatformTrialRemaining() > 0;
+  return !hasValidUserAPIKey() && hasPlatformTrialService() && getPlatformTrialRemaining() > 0;
 }
 
 export function consumePlatformTrial(): number {
@@ -264,15 +262,6 @@ export function consumePlatformTrial(): number {
   const next = Math.min(TRIAL_TOTAL, used + 1);
   localStorage.setItem(TRIAL_LS_KEY, String(next));
   return Math.max(0, TRIAL_TOTAL - next);
-}
-
-export function getPlatformTrialAIConfig(): Pick<RuntimeConfig, 'qwenApiKey' | 'qwenBaseUrl' | 'qwenTextModel'> {
-  return {
-    qwenApiKey: readEnvValue('VITE_TRIAL_QWEN_API_KEY') || readEnvValue('VITE_QWEN_API_KEY'),
-    qwenBaseUrl: readEnvValue('VITE_TRIAL_QWEN_BASE_URL') || readEnvValue('VITE_QWEN_BASE_URL') || PROVIDERS.qwen.baseUrl,
-    qwenTextModel:
-      readEnvValue('VITE_TRIAL_QWEN_TEXT_MODEL') || readEnvValue('VITE_QWEN_TEXT_MODEL') || PROVIDERS.qwen.defaultTextModel,
-  };
 }
 
 /** OCR 需要的通义 VL Key（可能独立，也可能复用主 Key） */
