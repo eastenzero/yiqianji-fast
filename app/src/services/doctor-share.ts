@@ -83,24 +83,19 @@ export async function fetchDoctorShare(token: string): Promise<DoctorSharePayloa
 }
 
 export function createPublishedShareUrl(token: string): string {
-  const env = getEnv();
-  const origin = (env.VITE_DOCTOR_SHARE_PUBLIC_BASE || DEFAULT_PUBLIC_SHARE_ORIGIN).replace(/\/+$/, '');
+  const origin = (
+    import.meta.env.VITE_DOCTOR_SHARE_PUBLIC_BASE || DEFAULT_PUBLIC_SHARE_ORIGIN
+  ).replace(/\/+$/, '');
   return new URL(`/s/${encodeURIComponent(token)}`, `${origin}/`).toString();
 }
 
 export function hasShareApiBackend(): boolean {
-  const env = getEnv();
-  return Boolean(env.VITE_DOCTOR_SHARE_API_BASE);
+  return Boolean(import.meta.env.VITE_DOCTOR_SHARE_API_BASE);
 }
 
 function getShareApiUrl(token?: string): string {
-  const env = getEnv();
-  const base = (env.VITE_DOCTOR_SHARE_API_BASE || '/api/share-summary').replace(/\/+$/, '');
+  const base = (import.meta.env.VITE_DOCTOR_SHARE_API_BASE || '/api/share-summary').replace(/\/+$/, '');
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
-}
-
-function getEnv(): Record<string, string | undefined> {
-  return (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
 }
 
 async function readError(response: Response, fallback: string): Promise<string> {

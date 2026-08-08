@@ -5,14 +5,14 @@ import { Sparkles, Loader2, AlertCircle, Share2, Clock, KeyRound, RefreshCw } fr
 import { db } from '@/services/storage';
 import { useAppStore } from '@/stores/app-store';
 import { generateConsultationSummary } from '@/services/summary';
-import { QwenProvider } from '@/services/ai';
+import { PlatformTrialProvider } from '@/services/ai/trial-provider';
 import {
   canUsePlatformTrial,
   consumePlatformTrial,
-  getPlatformTrialAIConfig,
+  getPlatformTrialApiUrl,
   getPlatformTrialRemaining,
   getPlatformTrialTotal,
-  hasPlatformTrialKey,
+  hasPlatformTrialService,
   hasValidAPIKey,
   hasValidUserAPIKey,
 } from '@/lib/config';
@@ -33,7 +33,7 @@ export default function Summary() {
   const [trialRemaining, setTrialRemaining] = useState(getPlatformTrialRemaining());
 
   const userKeyOk = hasValidUserAPIKey();
-  const platformTrialReady = !userKeyOk && hasPlatformTrialKey();
+  const platformTrialReady = !userKeyOk && hasPlatformTrialService();
 
   const handleGenerate = async () => {
     const useTrial = canUsePlatformTrial();
@@ -45,15 +45,10 @@ export default function Summary() {
     setGenerating(true);
     try {
       if (useTrial) {
-        const cfg = getPlatformTrialAIConfig();
         await generateConsultationSummary({
           patientId,
           days: 14,
-          aiProvider: new QwenProvider({
-            apiKey: cfg.qwenApiKey,
-            baseUrl: cfg.qwenBaseUrl,
-            model: cfg.qwenTextModel,
-          }),
+          aiProvider: new PlatformTrialProvider(getPlatformTrialApiUrl()),
         });
         setTrialRemaining(consumePlatformTrial());
       } else {
