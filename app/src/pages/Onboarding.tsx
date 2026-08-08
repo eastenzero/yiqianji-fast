@@ -46,12 +46,12 @@ function Step1({ onNext, onSkip }: StepProps) {
           <div className="mb-8 inline-flex items-center justify-center w-16 h-16 rounded-3xl bg-secondary-container/30 text-primary-container">
             <BriefcaseMedical className="w-8 h-8" />
           </div>
-          <h1 className="text-4xl sm:text-5xl font-headline font-bold text-on-surface leading-[1.2] tracking-tight mb-8">
+          <h1 className="text-4xl font-headline font-bold text-on-surface leading-[1.2] tracking-tight mb-8">
             让每一次就诊都
             <br />
             <span className="text-primary-container">更高效</span>
           </h1>
-          <p className="text-lg sm:text-xl text-on-surface-variant font-body leading-relaxed opacity-90 max-w-md mx-auto">
+          <p className="text-lg text-on-surface-variant font-body leading-relaxed opacity-90 max-w-md mx-auto">
             诊前信息整理与沟通辅助系统，帮助您在医生面前清晰表达需求，不错过任何细节。
           </p>
         </div>
@@ -321,9 +321,9 @@ function Step4({ onNext }: StepProps) {
       <main className="flex-1 flex flex-col items-center justify-center w-full max-w-md px-8 text-center relative z-10">
         <div className="relative mb-12">
           <div className="absolute -inset-4 bg-primary-fixed/30 rounded-full blur-3xl opacity-60" />
-          <div className="relative w-40 h-40 md:w-48 md:h-48 bg-surface-container-lowest rounded-full flex items-center justify-center shadow-[0_32px_64px_-12px_rgba(0,102,136,0.08)] transform hover:scale-105 transition-transform duration-500">
-            <div className="w-24 h-24 md:w-32 md:h-32 bg-primary-container/10 rounded-full flex items-center justify-center">
-              <CheckCircle className="text-primary w-16 h-16 md:w-20 md:h-20" />
+          <div className="relative w-40 h-40 bg-surface-container-lowest rounded-full flex items-center justify-center shadow-[0_32px_64px_-12px_rgba(0,102,136,0.08)] transform hover:scale-105 transition-transform duration-500">
+            <div className="w-24 h-24 bg-primary-container/10 rounded-full flex items-center justify-center">
+              <CheckCircle className="text-primary w-16 h-16" />
             </div>
           </div>
         </div>
@@ -416,8 +416,8 @@ export default function Onboarding() {
   };
 
   return (
-    <div className="relative w-full min-h-screen bg-black overflow-hidden flex justify-center text-on-surface select-none">
-      <div className="w-full max-w-md relative bg-surface border-x border-outline-variant/50 shadow-2xl h-[100dvh] overflow-hidden">
+    <div className="app-desktop-backdrop relative w-full min-h-screen overflow-hidden flex justify-center text-on-surface select-none">
+      <div className="mobile-app-shell h-[100dvh] overflow-hidden">
         <AnimatePresence initial={false} custom={direction} mode="popLayout">
           {step === 0 && (
             <motion.div

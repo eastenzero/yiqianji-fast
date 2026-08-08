@@ -167,7 +167,7 @@ function VitalTab() {
         {recent.length === 0 ? (
           <EmptyHint text="还没有体征记录" />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             {recent.map((v) => {
               const label = { bp: '血压', bg: '血糖', hr: '心率', temp: '体温', weight: '体重', spo2: '血氧' }[v.kind];
               const value =
@@ -293,7 +293,7 @@ function SymptomTab() {
         {!list?.length ? (
           <EmptyHint text="还没有症状记录" />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             {list.map((s) => (
               <article key={s.id} className="rounded-2xl border border-tertiary/15 bg-tertiary-fixed/40 p-4 shadow-sm">
                 <div className="flex items-center justify-between">
@@ -415,7 +415,7 @@ function MedicationTab() {
         {!list?.length ? (
           <EmptyHint text="还没有用药记录" />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             {list.slice(0, 20).map((m) => (
               <article key={m.id} className="rounded-2xl border border-primary/10 bg-primary-fixed/35 p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
@@ -513,7 +513,7 @@ function LifestyleTab() {
         {!list?.length ? (
           <EmptyHint text="还没有生活记录" />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             {list.slice(0, 20).map((l) => (
               <article key={l.id} className="rounded-2xl border border-secondary/10 bg-surface-container-low p-4 shadow-sm">
                 <div className="flex items-center justify-between">

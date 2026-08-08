@@ -22,6 +22,8 @@ interface StoredShareResponse extends DoctorSharePayload {
   expiresAt?: number;
 }
 
+const DEFAULT_PUBLIC_SHARE_ORIGIN = 'https://yiqianji-fast.xiaoguan.site';
+
 export function createDoctorSharePayload(
   summary: ConsultationSummary,
   patientName?: string,
@@ -81,18 +83,24 @@ export async function fetchDoctorShare(token: string): Promise<DoctorSharePayloa
 }
 
 export function createPublishedShareUrl(token: string): string {
-  return new URL(`/s/${encodeURIComponent(token)}`, window.location.origin).toString();
+  const env = getEnv();
+  const origin = (env.VITE_DOCTOR_SHARE_PUBLIC_BASE || DEFAULT_PUBLIC_SHARE_ORIGIN).replace(/\/+$/, '');
+  return new URL(`/s/${encodeURIComponent(token)}`, `${origin}/`).toString();
 }
 
 export function hasShareApiBackend(): boolean {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
+  const env = getEnv();
   return Boolean(env.VITE_DOCTOR_SHARE_API_BASE);
 }
 
 function getShareApiUrl(token?: string): string {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
+  const env = getEnv();
   const base = (env.VITE_DOCTOR_SHARE_API_BASE || '/api/share-summary').replace(/\/+$/, '');
   return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+}
+
+function getEnv(): Record<string, string | undefined> {
+  return (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
 }
 
 async function readError(response: Response, fallback: string): Promise<string> {

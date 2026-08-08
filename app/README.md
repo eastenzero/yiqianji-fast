@@ -140,11 +140,12 @@ class ServerAIProxy implements IAIProvider { ... }
 
 ## 注意事项
 
-1. **短链部署**：默认短链接口为同源 `/api/share-summary`。Netlify 部署会由 `netlify.toml` 转发到函数；非 Netlify 环境需提供等价后端，并通过 `VITE_DOCTOR_SHARE_API_BASE` 配置地址。
-2. **本地开发**：纯 `vite dev` 不提供 Netlify Functions；需要完整测试短链时请使用 `netlify dev` 或部署后测试。
-3. **离线兜底**：医生视图仍保留折叠的离线备用链接，可在无后端时使用，但二维码不再默认承载整份摘要。
-4. **浏览器兼容**：需支持 IndexedDB + ES2022。Chrome / Edge / Firefox / Safari 近 2 年版本均可。
-5. **通义千问费用**：按 token 计费，演示级调用基本可忽略（单次摘要 < 0.01 元）。可在阿里云控制台查看用量。
+1. **短链部署**：EdgeOne Makers Function 使用 `@edgeone/pages-blob` 保存临时分享。`doctor-shares` 命名空间会在部署后的首次写入时自动创建，无需控制台绑定。
+2. **公开域名**：通过 `VITE_DOCTOR_SHARE_API_BASE` 固定写入/读取接口，通过 `VITE_DOCTOR_SHARE_PUBLIC_BASE` 固定二维码入口，二者应指向同一个 Makers 项目。
+3. **本地开发**：纯 `vite dev` 不运行 Makers Function；完整 Blob 短链需要部署后验证，本地仍可测试精简离线二维码。
+4. **离线兜底**：医生视图保留压缩后的离线二维码；Blob 接口不可用时自动切换，不上传任何数据。
+5. **浏览器兼容**：需支持 IndexedDB + ES2022。Chrome / Edge / Firefox / Safari 近 2 年版本均可。
+6. **通义千问费用**：按 token 计费，演示级调用基本可忽略（单次摘要 < 0.01 元）。可在阿里云控制台查看用量。
 
 ## 许可证
 

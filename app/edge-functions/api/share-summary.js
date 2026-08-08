@@ -1,14 +1,19 @@
+import { getStore } from '@edgeone/pages-blob';
+
 /**
- * EdgeOne Pages Edge Function — 医生分享短链 API
+ * EdgeOne Makers Function — 医生分享短链 API
  *
- * POST /api/share-summary  → 创建分享，存入 KV，返回 { token, expiresAt }
+ * POST /api/share-summary  → 创建分享，存入 Blob，返回 { token, expiresAt }
  * GET  /api/share-summary?token=xxx → 读取分享数据
  *
- * KV 命名空间变量名: doctor_shares（需在 EdgeOne 控制台绑定）
+ * Blob 命名空间: doctor-shares（首次调用时由平台自动创建）
  */
 
 const MAX_BODY_BYTES = 24 * 1024;
 const EXPIRES_IN_MS = 7 * 24 * 60 * 60 * 1000; // 7 天
+const SHARE_STORE_NAME = 'doctor-shares';
+const SHARE_KEY_PREFIX = 'shares/';
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{12}$/;
 
 // ─── POST ───────────────────────────────────────────────
 export async function onRequestPost({ request }) {
@@ -29,7 +34,6 @@ export async function onRequestPost({ request }) {
     return json({ error: 'Invalid share payload' }, 400);
   }
 
-  const token = createToken();
   const now = Date.now();
   const record = {
     ...payload,
@@ -37,9 +41,23 @@ export async function onRequestPost({ request }) {
     expiresAt: now + EXPIRES_IN_MS,
   };
 
-  await doctor_shares.put(token, JSON.stringify(record));
+  const store = getShareStore();
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const token = createToken();
+    try {
+      await store.setJSON(shareKey(token), record, {
+        onlyIfNew: true,
+        cacheControl: 'no-store',
+      });
+      return json({ token, expiresAt: record.expiresAt });
+    } catch (error) {
+      if (error?.code === 'PRECONDITION_FAILED') continue;
+      console.error('Blob share write failed', error);
+      return json({ error: '临时分享服务暂不可用，请使用离线二维码' }, 503);
+    }
+  }
 
-  return json({ token, expiresAt: record.expiresAt });
+  return json({ error: '短链生成冲突，请重试' }, 503);
 }
 
 // ─── GET ────────────────────────────────────────────────
@@ -49,22 +67,32 @@ export async function onRequestGet({ request }) {
   if (!token) {
     return json({ error: 'Missing token parameter' }, 400);
   }
-
-  const raw = await doctor_shares.get(token);
-  if (!raw) {
-    return json({ error: '分享不存在或已被删除' }, 404);
+  if (!TOKEN_PATTERN.test(token)) {
+    return json({ error: 'Invalid token parameter' }, 400);
   }
 
+  const store = getShareStore();
   let record;
   try {
-    record = JSON.parse(raw);
-  } catch {
-    return json({ error: '数据损坏' }, 500);
+    record = await store.get(shareKey(token), {
+      type: 'json',
+      consistency: 'strong',
+    });
+  } catch (error) {
+    console.error('Blob share read failed', error);
+    return json({ error: '临时分享服务暂不可用，请稍后重试' }, 503);
+  }
+  if (!record || typeof record !== 'object') {
+    return json({ error: '分享不存在或已被删除' }, 404);
   }
 
   // 检查过期
   if (record.expiresAt && record.expiresAt < Date.now()) {
-    await doctor_shares.delete(token);
+    try {
+      await store.delete(shareKey(token));
+    } catch (error) {
+      console.error('Expired Blob share cleanup failed', error);
+    }
     return json({ error: '分享已过期，请让患者重新生成' }, 410);
   }
 
@@ -125,12 +153,29 @@ function asNumber(value) {
 }
 
 function createToken() {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const bytes = new Uint8Array(9);
+  crypto.getRandomValues(bytes);
   let token = '';
-  for (let i = 0; i < 12; i++) {
-    token += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < bytes.length; i += 3) {
+    const value = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    token += chars[(value >>> 18) & 63];
+    token += chars[(value >>> 12) & 63];
+    token += chars[(value >>> 6) & 63];
+    token += chars[value & 63];
   }
   return token;
+}
+
+function getShareStore() {
+  return getStore({
+    name: SHARE_STORE_NAME,
+    consistency: 'strong',
+  });
+}
+
+function shareKey(token) {
+  return `${SHARE_KEY_PREFIX}${token}.json`;
 }
 
 function corsHeaders() {

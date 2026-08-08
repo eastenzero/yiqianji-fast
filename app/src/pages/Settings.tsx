@@ -198,7 +198,7 @@ export default function Settings() {
                 {Object.keys(PROVIDERS).length} PROVIDERS
               </span>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               {(Object.keys(PROVIDERS) as ProviderKey[]).map((key) => (
                 <ProviderCard
                   key={key}
@@ -472,7 +472,7 @@ function InstallAppSection({
   return (
     <section className="bg-gradient-to-br from-primary to-primary-container rounded-3xl p-6 text-white shadow-xl relative overflow-hidden">
       <div className="absolute -right-12 -top-12 w-48 h-48 bg-white/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="relative z-10 flex flex-col justify-between gap-4">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/15 rounded-full text-xs font-bold tracking-widest uppercase">
             <Download className="w-4 h-4" />
@@ -485,7 +485,7 @@ function InstallAppSection({
             当前版本已封装为 PWA，可安装到手机桌面，以独立窗口运行，支持离线访问本地记录。
           </p>
         </div>
-        <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+        <div className="flex flex-col gap-2 shrink-0">
           <button
             onClick={onInstall}
             className="h-12 px-5 rounded-xl bg-white text-primary font-bold shadow-lg active:scale-[0.98] transition flex items-center justify-center gap-2"

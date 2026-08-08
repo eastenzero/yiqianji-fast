@@ -4,16 +4,14 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Stethoscope, ChevronLeft, AlertCircle, Info, Copy, Check, Share2, Loader2 } from 'lucide-react';
 import { db } from '@/services/storage';
 import { fetchDoctorShare, publishDoctorShare, hasShareApiBackend, type PublishedDoctorShare } from '@/services/doctor-share';
+import {
+  createOfflineDoctorShareUrl,
+  getUtf8ByteLength,
+  OFFLINE_QR_MAX_BYTES,
+  readOfflineDoctorShareFromUrl,
+} from '@/services/offline-doctor-share';
 import type { ConsultationSummary, Patient } from '@/types';
 import { formatFriendlyDate } from '@/lib/utils';
-
-const OFFLINE_QR_MAX_BYTES = 2200;
-const OFFLINE_QR_BUDGETS = [
-  { c: 120, sy: 180, vt: 180, me: 140, li: 100, rh: 140, fp: 3, fpc: 50 },
-  { c: 80, sy: 120, vt: 120, me: 100, li: 80, rh: 100, fp: 3, fpc: 40 },
-  { c: 50, sy: 80, vt: 80, me: 60, li: 50, rh: 60, fp: 2, fpc: 30 },
-  { c: 40, sy: 60, vt: 60, me: 50, li: 40, rh: 50, fp: 1, fpc: 30 },
-] as const;
 
 /**
  * 医生端查看页。有两种访问方式：
@@ -25,7 +23,8 @@ const OFFLINE_QR_BUDGETS = [
 export default function DoctorView() {
   const { summaryId, shareToken } = useParams();
   const params = new URLSearchParams(window.location.search);
-  const isDoctorView = params.get('view') === 'doctor' || Boolean(shareToken);
+  const isDoctorView =
+    params.get('view') === 'doctor' || Boolean(shareToken) || window.location.pathname === '/d';
 
   const [summary, setSummary] = useState<ConsultationSummary | null | undefined>(undefined);
   const [patient, setPatient] = useState<Patient | undefined>();
@@ -60,7 +59,7 @@ export default function DoctorView() {
         return;
       }
       if (!summaryId) {
-        const shared = readSharedSummaryFromUrl();
+        const shared = readOfflineDoctorShareFromUrl();
         if (shared) {
           if (cancelled) return;
           setSummary(shared.summary);
@@ -74,7 +73,7 @@ export default function DoctorView() {
       }
       const s = await db.summaries.get(summaryId);
       if (!s) {
-        const shared = readSharedSummaryFromUrl();
+        const shared = readOfflineDoctorShareFromUrl();
         if (shared && (shared.summary.id === summaryId || summaryId === 'share')) {
           if (cancelled) return;
           setSummary(shared.summary);
@@ -100,18 +99,18 @@ export default function DoctorView() {
 
   const offlineShareUrl = useMemo(() => {
     if (!summary) return '';
-    return createDoctorShareUrl(summary, patient?.name ?? sharedPatientName);
+    return createOfflineDoctorShareUrl(summary, patient?.name ?? sharedPatientName);
   }, [summary, patient?.name, sharedPatientName]);
   const offlineQrUrl = useMemo(() => {
     if (!summary) return '';
-    return createDoctorShareUrl(summary, patient?.name ?? sharedPatientName, OFFLINE_QR_MAX_BYTES);
+    return createOfflineDoctorShareUrl(summary, patient?.name ?? sharedPatientName, OFFLINE_QR_MAX_BYTES);
   }, [summary, patient?.name, sharedPatientName]);
   const offlineShareBytes = useMemo(
-    () => (offlineShareUrl ? new TextEncoder().encode(offlineShareUrl).length : 0),
+    () => (offlineShareUrl ? getUtf8ByteLength(offlineShareUrl) : 0),
     [offlineShareUrl],
   );
   const offlineQrBytes = useMemo(
-    () => (offlineQrUrl ? new TextEncoder().encode(offlineQrUrl).length : 0),
+    () => (offlineQrUrl ? getUtf8ByteLength(offlineQrUrl) : 0),
     [offlineQrUrl],
   );
   const canShowOfflineQr = Boolean(offlineQrUrl) && offlineQrBytes <= OFFLINE_QR_MAX_BYTES;
@@ -134,7 +133,7 @@ export default function DoctorView() {
         const message = e instanceof Error ? e.message : '短链生成失败';
         if (canShowOfflineQr) {
           setUseOfflineQr(true);
-          setShareError(`${message}。已自动切换为离线备用二维码。`);
+          setShareError(`${message}。已自动切换为精简离线二维码。`);
         } else {
           setShareError(`${message}。离线备用链接较长，请展开下方备用链接手动复制。`);
         }
@@ -158,7 +157,7 @@ export default function DoctorView() {
       const message = e instanceof Error ? e.message : '短链生成失败，请稍后重试';
       if (canShowOfflineQr) {
         setUseOfflineQr(true);
-        setShareError(`${message}。已自动切换为离线备用二维码。`);
+        setShareError(`${message}。已自动切换为精简离线二维码。`);
       } else {
         setShareError(`${message}。离线备用链接较长，请展开下方备用链接手动复制。`);
       }
@@ -244,20 +243,21 @@ export default function DoctorView() {
             </h3>
             <div className="flex flex-col sm:flex-row items-center gap-6">
               {activeQrUrl ? (
-                <div className="p-3 bg-white border-4 border-primary-fixed rounded-xl">
+                <div className="p-2.5 bg-white border-2 border-primary-fixed rounded-xl">
                   <QRCodeSVG
                     value={activeQrUrl}
-                    size={156}
+                    size={148}
                     level={publishedShare ? 'M' : 'L'}
+                    boostLevel={false}
                   />
-                  <p className="mt-2 text-center text-xs font-semibold text-primary">
-                    {publishedShare ? '短链二维码' : '离线备用二维码'}
+                  <p className="mt-1.5 text-center text-[11px] font-semibold text-primary">
+                    {publishedShare ? '短链二维码' : `精简二维码 · ${offlineQrBytes} B`}
                   </p>
                 </div>
               ) : (
                 <div className="w-[188px] min-h-[188px] p-5 bg-primary-fixed/40 border-4 border-primary-fixed rounded-xl flex flex-col items-center justify-center text-center gap-2">
                   <Share2 className="w-9 h-9 text-primary" />
-                  <p className="text-sm font-bold text-on-surface">{canShowOfflineQr ? '备用二维码' : '备用链接较长'}</p>
+                  <p className="text-sm font-bold text-on-surface">{canShowOfflineQr ? '精简二维码' : '备用链接较长'}</p>
                   <p className="text-xs text-secondary leading-relaxed">
                     {canShowOfflineQr ? '使用不依赖服务器的离线分享方式。' : '请展开下方备用链接手动复制。'}
                   </p>
@@ -265,15 +265,13 @@ export default function DoctorView() {
               )}
               <div className="flex-1 space-y-2 text-sm text-secondary">
                 <p className="text-on-surface font-semibold">
-                  {publishedShare ? '短链已生成' : isUsingOfflineQr ? '离线备用二维码已生成' : shareApiAvailable ? '可生成短链二维码' : '准备生成二维码'}
+                  {publishedShare ? '短链已生成' : isUsingOfflineQr ? '精简离线二维码已生成' : shareApiAvailable ? '可生成短链二维码' : '准备生成二维码'}
                 </p>
                 {isUsingOfflineQr ? (
-                  <ul className="list-disc pl-5 space-y-1">
-                    <li>当前使用不依赖服务器的备用二维码。</li>
-                    <li>备用二维码包含精简摘要数据，医生扫码后可直接查看本次摘要。</li>
-                    <li>备用链接比短链更长，少数扫码器可能识别较慢。</li>
-                    <li>请仅分享给接诊医生或授权评审人员。</li>
-                  </ul>
+                  <div className="space-y-1">
+                    <p>摘要已压缩进二维码，无需上传服务器，医生扫码即可查看。</p>
+                    <p className="text-xs text-outline">仅包含摘要字段，请只分享给接诊医生或授权人员。</p>
+                  </div>
                 ) : (
                   <ul className="list-disc pl-5 space-y-1">
                     <li>二维码只包含短链接，信息密度低，更容易扫码。</li>
@@ -301,7 +299,7 @@ export default function DoctorView() {
                         className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-white px-3 py-2 font-semibold active:scale-95 transition"
                       >
                         {shareCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        {shareCopied ? '已复制' : publishedShare ? '复制短链接' : '复制备用链接'}
+                        {shareCopied ? '已复制' : publishedShare ? '复制短链接' : '复制精简链接'}
                       </button>
                       {canUseSystemShare && (
                         <button
@@ -329,7 +327,7 @@ export default function DoctorView() {
                         onClick={handleUseOfflineQr}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-primary-fixed text-primary px-3 py-2 font-semibold active:scale-95 transition"
                       >
-                        {shareApiAvailable ? '使用备用二维码' : '生成离线二维码'}
+                        {shareApiAvailable ? '使用精简二维码' : '生成离线二维码'}
                       </button>
                     </>
                   )}
@@ -362,188 +360,6 @@ export default function DoctorView() {
       </main>
     </div>
   );
-}
-
-interface SharedSummaryPayload {
-  v: 1;
-  patientName?: string;
-  summary: ConsultationSummary;
-}
-
-interface CompactSharedSummaryPayload {
-  v: 2;
-  n?: string;
-  s: {
-    i?: string;
-    f?: number;
-    t?: number;
-    c?: string;
-    sy?: string;
-    vt?: string;
-    me?: string;
-    li?: string;
-    rh?: string;
-    fp?: string[];
-  };
-}
-
-function createDoctorShareUrl(
-  summary: ConsultationSummary,
-  patientName?: string,
-  maxBytes?: number,
-): string {
-  const budgets = maxBytes ? [undefined, ...OFFLINE_QR_BUDGETS] : [undefined];
-  let fallback = '';
-  for (const budget of budgets) {
-    const url = buildDoctorShareUrl(summary, patientName, budget);
-    fallback = url;
-    if (!maxBytes || new TextEncoder().encode(url).length <= maxBytes) return url;
-  }
-  return fallback;
-}
-
-function buildDoctorShareUrl(
-  summary: ConsultationSummary,
-  patientName?: string,
-  budget?: (typeof OFFLINE_QR_BUDGETS)[number],
-): string {
-  const payload: CompactSharedSummaryPayload = {
-    v: 2,
-    n: patientName,
-    s: compactSummary(summary, budget),
-  };
-  const url = new URL('/doctor-view/share', window.location.origin);
-  url.searchParams.set('view', 'doctor');
-  url.hash = `d=${encodeText(JSON.stringify(payload))}`;
-  return url.toString();
-}
-
-function readSharedSummaryFromUrl(): { summary: ConsultationSummary; patientName?: string } | null {
-  const hash = window.location.hash.startsWith('#')
-    ? window.location.hash.slice(1)
-    : window.location.hash;
-  const hashParams = new URLSearchParams(hash);
-  const token = hashParams.get('d') ?? hashParams.get('data');
-  if (!token) return null;
-  try {
-    const parsed = JSON.parse(decodeText(token)) as Partial<SharedSummaryPayload | CompactSharedSummaryPayload>;
-    if (parsed.v === 2) return readCompactSharedSummary(parsed);
-    if (parsed.v === 1 && isConsultationSummary(parsed.summary)) {
-      return {
-        summary: parsed.summary,
-        patientName: typeof parsed.patientName === 'string' ? parsed.patientName : undefined,
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function compactSummary(
-  summary: ConsultationSummary,
-  budget?: (typeof OFFLINE_QR_BUDGETS)[number],
-): CompactSharedSummaryPayload['s'] {
-  return stripEmpty({
-    i: summary.id,
-    f: summary.from,
-    t: summary.to,
-    c: truncateText(summary.chiefComplaint, budget?.c),
-    sy: truncateText(summary.symptoms, budget?.sy),
-    vt: truncateText(summary.vitalsTrend, budget?.vt),
-    me: truncateText(summary.medications, budget?.me),
-    li: truncateText(summary.lifestyle, budget?.li),
-    rh: truncateText(summary.reportHighlights, budget?.rh),
-    fp: budget
-      ? summary.focusPoints.slice(0, budget.fp).map((item) => truncateText(item, budget.fpc))
-      : summary.focusPoints,
-  });
-}
-
-function truncateText(value: string, max?: number): string {
-  if (!max || value.length <= max) return value;
-  return value.slice(0, max);
-}
-
-function stripEmpty<T extends Record<string, unknown>>(value: T): T {
-  const entries = Object.entries(value).filter(([, v]) => {
-    if (v === undefined || v === '') return false;
-    if (Array.isArray(v) && v.length === 0) return false;
-    return true;
-  });
-  return Object.fromEntries(entries) as T;
-}
-
-function readCompactSharedSummary(
-  payload: Partial<CompactSharedSummaryPayload>,
-): { summary: ConsultationSummary; patientName?: string } | null {
-  if (!payload.s || typeof payload.s !== 'object') return null;
-  const s = payload.s;
-  const to = typeof s.t === 'number' ? s.t : Date.now();
-  const from = typeof s.f === 'number' ? s.f : to;
-  return {
-    summary: {
-      id: typeof s.i === 'string' ? s.i : 'share',
-      patientId: 'shared',
-      from,
-      to,
-      chiefComplaint: typeof s.c === 'string' ? s.c : '',
-      symptoms: typeof s.sy === 'string' ? s.sy : '',
-      vitalsTrend: typeof s.vt === 'string' ? s.vt : '',
-      medications: typeof s.me === 'string' ? s.me : '',
-      lifestyle: typeof s.li === 'string' ? s.li : '',
-      reportHighlights: typeof s.rh === 'string' ? s.rh : '',
-      focusPoints: Array.isArray(s.fp) ? s.fp.filter((item): item is string => typeof item === 'string') : [],
-      markdown: '',
-      createdAt: to,
-      updatedAt: to,
-    },
-    patientName: typeof payload.n === 'string' ? payload.n : undefined,
-  };
-}
-
-function isConsultationSummary(value: unknown): value is ConsultationSummary {
-  if (!value || typeof value !== 'object') return false;
-  const s = value as Partial<ConsultationSummary>;
-  const stringFields: Array<keyof ConsultationSummary> = [
-    'id',
-    'patientId',
-    'chiefComplaint',
-    'symptoms',
-    'vitalsTrend',
-    'medications',
-    'lifestyle',
-    'reportHighlights',
-    'markdown',
-  ];
-  return (
-    stringFields.every((key) => typeof s[key] === 'string') &&
-    typeof s.from === 'number' &&
-    typeof s.to === 'number' &&
-    typeof s.createdAt === 'number' &&
-    typeof s.updatedAt === 'number' &&
-    Array.isArray(s.focusPoints)
-  );
-}
-
-function encodeText(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function decodeText(token: string): string {
-  const base64 = token.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new TextDecoder().decode(bytes);
 }
 
 function SummaryCard({

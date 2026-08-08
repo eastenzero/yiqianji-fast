@@ -55,6 +55,7 @@
   body {
     @apply bg-surface text-on-surface font-body antialiased;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
   }
   h1, h2, h3, h4, h5, h6, .font-headline {
     @apply font-headline;
@@ -79,4 +80,38 @@
 
 .bg-gradient-medical {
   background-image: linear-gradient(135deg, #006485 0%, #2c7da0 100%);
+}
+
+/* 桌面浏览器中保持移动 App 的阅读宽度；移动端仍铺满视口。 */
+.app-desktop-backdrop {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(134, 208, 246, 0.24), transparent 32%),
+    radial-gradient(circle at 82% 88%, rgba(44, 125, 160, 0.12), transparent 34%),
+    #eaf2f5;
+}
+
+.mobile-app-shell {
+  position: relative;
+  width: 100%;
+  max-width: 28rem;
+  margin-inline: auto;
+  background: var(--color-surface);
+}
+
+.mobile-app-fixed {
+  left: 50%;
+  width: 100%;
+  max-width: 28rem;
+  transform: translateX(-50%);
+}
+
+@media (min-width: 48rem) {
+  .mobile-app-shell {
+    border-inline: 1px solid rgba(191, 200, 206, 0.55);
+    box-shadow: 0 24px 80px rgba(34, 76, 94, 0.18);
+  }
+
+  .mobile-app-fixed {
+    border-inline: 1px solid rgba(191, 200, 206, 0.55);
+  }
 }

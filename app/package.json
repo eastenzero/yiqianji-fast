@@ -28,6 +28,7 @@
   "dependencies": {
     "@capacitor/android": "^8.3.4",
     "@capacitor/core": "^8.3.4",
+    "@edgeone/pages-blob": "^0.0.16",
     "@netlify/blobs": "^10.7.8",
     "@remotion/bundler": "^4.0.450",
     "@remotion/cli": "^4.0.450",
@@ -46,6 +47,7 @@
     "clsx": "^2.1.1",
     "dexie": "^4.0.10",
     "dexie-react-hooks": "^1.1.7",
+    "fflate": "^0.8.3",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "qrcode.react": "^4.1.0",

@@ -246,12 +246,11 @@ export default function Profile() {
       </section>
 
       {/* 问诊准备度 + 提升建议 */}
-      <section className="grid grid-cols-1 md:grid-cols-5 gap-4">
+      <section className="grid grid-cols-1 gap-4">
         <ProfileRing
           score={score}
           level={scoreLevel}
           hint={scoreHint}
-          className="md:col-span-3"
         />
         <SuggestionsCard suggestions={suggestions} />
       </section>
@@ -262,7 +261,7 @@ export default function Profile() {
           <HeartPulse className="w-5 h-5 text-primary" />
           我的数据
         </h3>
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <StatTile label="体征" value={vitalsCount ?? 0} color="cyan" />
           <StatTile label="症状" value={symptomsCount ?? 0} color="amber" />
           <StatTile label="用药" value={medsCount ?? 0} color="purple" />
@@ -371,7 +370,7 @@ export default function Profile() {
 /* ========== 提升建议卡 ========== */
 function SuggestionsCard({ suggestions }: { suggestions: Suggestion[] }) {
   return (
-    <div className="md:col-span-2 bg-gradient-medical rounded-3xl p-6 text-white shadow-lg relative overflow-hidden">
+    <div className="bg-gradient-medical rounded-3xl p-6 text-white shadow-lg relative overflow-hidden">
       <div className="absolute -right-12 -top-12 w-48 h-48 bg-white/10 rounded-full blur-3xl pointer-events-none" />
       <div className="relative z-10">
         <h3 className="text-base font-bold font-headline mb-4 flex items-center gap-2">

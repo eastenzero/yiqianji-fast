@@ -159,7 +159,7 @@ export default function Home() {
       )}
 
       {/* 问候 + 连续记录 */}
-      <section className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <section className="flex flex-col justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-3xl font-extrabold text-on-surface tracking-tight font-headline">
             您好，{name}
@@ -189,10 +189,10 @@ export default function Home() {
       </section>
 
       {/* AI 摘要卡片 */}
-      <section className="grid grid-cols-1 md:grid-cols-12 gap-6">
+      <section className="grid grid-cols-1 gap-6">
         <Link
           to="/summary"
-          className="md:col-span-8 relative overflow-hidden bg-gradient-to-br from-primary-container to-primary text-white rounded-xl p-8 shadow-xl hover:shadow-2xl transition"
+          className="relative overflow-hidden bg-gradient-to-br from-primary-container to-primary text-white rounded-xl p-6 shadow-xl hover:shadow-2xl transition"
         >
           <div className="relative z-10 flex flex-col h-full justify-between">
             <div className="flex items-center gap-2 mb-4">
@@ -201,7 +201,7 @@ export default function Home() {
                 Recent 14-day highlight
               </h3>
             </div>
-            <p className="text-lg md:text-xl font-medium leading-relaxed max-w-2xl font-body">
+            <p className="text-lg font-medium leading-relaxed max-w-2xl font-body">
               {recentSummary?.chiefComplaint ||
                 '点此生成最近 14 天的就诊前摘要，交给 AI 帮你整理重点。'}
             </p>
@@ -215,7 +215,7 @@ export default function Home() {
         </Link>
 
         {/* 目标达成率（示意） */}
-        <div className="md:col-span-4 bg-surface-container-lowest rounded-xl p-6 flex flex-col justify-center items-center text-center space-y-3 shadow-sm border border-surface-container-high/50">
+        <div className="bg-surface-container-lowest rounded-xl p-6 flex flex-col justify-center items-center text-center space-y-3 shadow-sm border border-surface-container-high/50">
           <div className="w-16 h-16 rounded-full border-4 border-primary/20 flex items-center justify-center">
             <span className="text-xl font-bold text-primary font-headline">
               {Math.min(99, Math.max(1, (continuousDays || 0) * 7))}%
@@ -236,7 +236,7 @@ export default function Home() {
             QUICK ACTION
           </span>
         </h3>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-4">
           <QuickCard to="/record?type=vital" icon={Activity} label="测体征" hint="血压、血糖等" color="cyan" />
           <QuickCard to="/record?type=symptom" icon={Stethoscope} label="记症状" hint="身体不适感" color="amber" />
           <QuickCard to="/record?type=lifestyle" icon={Utensils} label="生活习惯" hint="饮食与运动" color="emerald" />
@@ -247,7 +247,7 @@ export default function Home() {
       {/* 血压趋势 / 预警 · 点击卡片跳转到摘要页 */}
       {bpTrend.length >= 2 && (
         <Link to="/summary" className="block transition-all hover:-translate-y-0.5">
-          <BpTrendCard values={bpTrend} />
+          <BpTrendCard values={bpTrend} forceMobile />
         </Link>
       )}
 
@@ -291,12 +291,12 @@ function EmptyStateCard({
   busy: null | 'demo' | 'import';
 }) {
   return (
-    <section className="relative overflow-hidden rounded-3xl p-8 md:p-10 bg-gradient-to-br from-primary-container to-primary text-white shadow-xl">
+    <section className="relative overflow-hidden rounded-3xl p-6 bg-gradient-to-br from-primary-container to-primary text-white shadow-xl">
       <div className="absolute -right-20 -top-20 w-80 h-80 bg-white/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -left-16 -bottom-16 w-60 h-60 bg-primary-fixed-dim/30 rounded-full blur-2xl pointer-events-none" />
 
-      <div className="relative z-10 grid grid-cols-1 md:grid-cols-5 gap-8 items-center">
-        <div className="md:col-span-3 space-y-4">
+      <div className="relative z-10 grid grid-cols-1 gap-8 items-center">
+        <div className="space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/15 backdrop-blur rounded-full">
             <Inbox className="w-4 h-4" />
             <span className="text-xs font-bold tracking-widest uppercase">Empty Vault</span>
@@ -310,7 +310,7 @@ function EmptyStateCard({
             你的数据权限在你手里 —— 可以从零手动记录、加载我们的 14 天演示数据预览完整功能，或者直接导入之前备份的 JSON。
           </p>
         </div>
-        <div className="md:col-span-2 grid grid-cols-1 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5">
           <Link
             to="/record?type=vital"
             className="flex items-center justify-between h-14 px-5 rounded-2xl bg-white text-primary font-bold active:scale-[0.97] transition hover:shadow-lg"
