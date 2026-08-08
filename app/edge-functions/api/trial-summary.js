@@ -7,7 +7,9 @@
  */
 
 const QWEN_API_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
-const QWEN_MODEL = 'qwen-plus';
+// qwen-plus 在完整摘要场景下常超过 EdgeOne 上游请求时限；turbo 能在同样提示词下
+// 稳定于数秒内返回，更适合边缘函数代理的免费试用。
+const QWEN_MODEL = 'qwen-turbo';
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_MESSAGES = 8;
 const MAX_MESSAGE_CHARS = 24_000;
@@ -36,7 +38,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const temperature = clampNumber(body?.temperature, 0, 1, 0.3);
-  const maxTokens = Math.round(clampNumber(body?.maxTokens, 128, 2_000, 1_500));
+  const maxTokens = Math.round(clampNumber(body?.maxTokens, 128, 1_200, 1_000));
 
   let upstream;
   try {
