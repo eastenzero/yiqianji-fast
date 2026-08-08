@@ -99,7 +99,7 @@ export default function Summary() {
         </button>
       </header>
 
-      {!userKeyOk && (
+      {!userKeyOk && !platformTrialReady && (
         <Link
           to="/settings"
           className="flex items-center gap-3 rounded-xl bg-tertiary-fixed/80 text-on-tertiary-fixed px-5 py-4 border border-tertiary/20 hover:bg-tertiary-fixed transition"
@@ -190,13 +190,13 @@ export default function Summary() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {latest.symptoms && <Section title="症状详情">{latest.symptoms}</Section>}
             {latest.vitalsTrend && <Section title="体征趋势">{latest.vitalsTrend}</Section>}
             {latest.medications && <Section title="用药情况">{latest.medications}</Section>}
             {latest.lifestyle && <Section title="生活习惯">{latest.lifestyle}</Section>}
             {latest.reportHighlights && (
-              <div className="md:col-span-2">
+              <div>
                 <Section title="报告异常点">{latest.reportHighlights}</Section>
               </div>
             )}

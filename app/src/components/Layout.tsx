@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Outlet, useLocation, Link } from 'react-router-dom';
 import { Home, FileEdit, BarChart2, User, Stethoscope, Bell, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -13,14 +14,19 @@ const navItems = [
 export default function Layout() {
   const location = useLocation();
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0 });
+  }, [location.pathname]);
+
   return (
-    <div className="bg-surface text-on-surface min-h-screen pb-32">
-      {/* Top App Bar */}
-      <header className="bg-surface/80 backdrop-blur-xl w-full fixed top-0 z-50 shadow-[0_4px_20px_-2px_rgba(25,28,29,0.04)]">
-        <div className="flex justify-between items-center px-6 py-4 w-full max-w-7xl mx-auto">
+    <div className="app-desktop-backdrop min-h-[100dvh] text-on-surface">
+      <div className="mobile-app-shell min-h-[100dvh] pb-32">
+        {/* Top App Bar */}
+        <header className="mobile-app-fixed fixed top-0 z-50 bg-surface/90 backdrop-blur-xl shadow-[0_4px_20px_-2px_rgba(25,28,29,0.06)]">
+          <div className="flex justify-between items-center px-5 py-4 w-full">
           <div className="flex items-center gap-3">
             <Stethoscope className="text-primary-container w-7 h-7" />
-            <h1 className="text-xl md:text-2xl font-bold text-primary tracking-tight font-headline">
+            <h1 className="text-xl font-bold text-primary tracking-tight font-headline">
               医前记
             </h1>
           </div>
@@ -31,16 +37,16 @@ export default function Layout() {
             <Bell className="w-6 h-6" />
           </button>
         </div>
-      </header>
+        </header>
 
-      {/* Main Content Area */}
-      <main className="max-w-4xl mx-auto pt-24 px-4 sm:px-6">
-        <Outlet />
-      </main>
+        {/* Main Content Area */}
+        <main className="pt-24 px-4 sm:px-5">
+          <Outlet />
+        </main>
 
-      {/* Bottom Navigation */}
-      <nav className="fixed bottom-0 left-0 w-full rounded-t-[2rem] z-50 bg-white/90 backdrop-blur-2xl shadow-[0_-8px_32px_rgba(0,102,136,0.06)]">
-        <div className="max-w-md md:max-w-2xl mx-auto flex justify-around items-center px-2 pb-6 pt-3">
+        {/* Bottom Navigation */}
+        <nav className="mobile-app-fixed fixed bottom-0 z-50 rounded-t-[2rem] bg-white/95 backdrop-blur-2xl shadow-[0_-8px_32px_rgba(0,102,136,0.08)]">
+          <div className="flex justify-around items-center px-2 pb-6 pt-3">
           {navItems.map((item) => {
             const isActive =
               item.path === '/'
@@ -74,7 +80,8 @@ export default function Layout() {
             );
           })}
         </div>
-      </nav>
+        </nav>
+      </div>
     </div>
   );
 }

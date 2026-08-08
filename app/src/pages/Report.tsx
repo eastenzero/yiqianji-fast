@@ -200,7 +200,7 @@ export default function Report() {
       />
 
       {/* 用药依从性 + 检查报告档案 */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6">
         <MedicationComplianceCard
           rate={medAdherence.rate}
           status={medAdherence.status}
@@ -252,7 +252,7 @@ function SummaryCard({
   return (
     <div className="bg-surface-container-lowest rounded-3xl overflow-hidden shadow-[0_-8px_32px_rgba(0,102,136,0.06)] relative border border-surface-container">
       <div className="absolute top-0 left-0 w-1.5 h-full bg-primary" />
-      <div className="p-6 md:p-8">
+      <div className="p-6">
         <div className="flex items-center justify-between mb-6 flex-wrap gap-2">
           <div className="flex items-center gap-2 px-3 py-1 bg-primary-container/10 rounded-full border border-primary-container/20">
             <Sparkles className="text-primary w-4 h-4" />
@@ -318,8 +318,8 @@ function VitalsTrendCard({
   const unit = METRIC_UNITS[metric];
 
   return (
-    <div className="bg-surface-container-lowest rounded-3xl p-6 md:p-8 shadow-[0_-8px_32px_rgba(0,102,136,0.06)] border border-surface-container">
-      <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
+    <div className="bg-surface-container-lowest rounded-3xl p-6 shadow-[0_-8px_32px_rgba(0,102,136,0.06)] border border-surface-container">
+      <div className="flex flex-col justify-between mb-8 gap-4">
         <h3 className="text-xl font-bold font-headline">体征趋势 (30天)</h3>
         <div className="flex bg-surface-container rounded-2xl p-1 gap-1 overflow-x-auto hide-scrollbar">
           {(['bp', 'bg', 'hr', 'temp'] as VitalMetric[]).map((m) => (
