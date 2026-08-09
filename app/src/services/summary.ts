@@ -1,67 +1,53 @@
-import type {
-  ConsultationSummary,
-  VitalRecord,
-  SymptomRecord,
-  MedicationRecord,
-  LifestyleRecord,
-  MedicalReport,
-  Patient,
-} from '@/types';
+import type { ConsultationSummary, SummaryClaim } from '@/types';
 import { getAIProvider } from './ai';
-import type { IAIProvider } from './ai';
+import { AIOutputTruncatedError, type IAIProvider } from './ai';
 import { getRepositories } from './storage';
 import { uid } from '@/lib/utils';
+import { buildSourceFacts } from './evidence/facts';
+import { EVIDENCE_SOURCES } from './evidence/sources';
+import { validateClaims } from './evidence/validate';
+import {
+  assembleV1Fields,
+  buildFallbackClaims,
+  buildMarkdownFromClaims,
+  collectFactSnapshot,
+  collectReferences,
+} from './evidence/fallback';
 
 /**
- * 就诊前摘要生成 use-case。
+ * 就诊前摘要生成 use-case（v2：可追溯的可信摘要）。
  * 流程：
  *   1. 从本地 IndexedDB 读取指定时间窗内的全部数据
- *   2. 组织成结构化上下文
- *   3. 调用 AI 生成医生可读摘要（Markdown）
- *   4. 同时尝试获取 JSON 结构化分项（供页面分区展示）
- *   5. 保存到 summaries 表
+ *   2. 由程序生成带稳定 ID 的事实清单（统计数字全部由程序计算）
+ *   3. AI 只负责组织语言：逐条输出 claim 并附事实/来源 ID（纯 JSON）
+ *   4. 校验层移除未知 ID、无依据句子；失败自动重试一次
+ *   5. 仍失败则程序化兜底：直接由 facts 分组生成 claims，保证功能可用
+ *   6. v1 兼容字段与 Markdown 由 claims 程序组装，保存到 summaries 表
  */
 
-const SYSTEM_PROMPT = `你是一名专业的医学信息整理助手。请根据用户提供的个人健康记录，生成一份结构化的"就诊前摘要"，供医生在几十秒内阅读。
+const SYSTEM_PROMPT = `你是一名专业的医学信息整理助手。用户会给你一份带编号的"事实清单"（每条形如 fact:xxx + 描述）和一份"来源清单"（指南/规范，含适用规则）。请基于这些事实，生成一份结构化的"就诊前摘要"，供医生在几十秒内阅读。
+
+输出要求：只输出一个 JSON 对象，不要输出任何其他文字，格式为：
+{
+  "claims": [
+    {
+      "section": "chiefComplaint|symptoms|vitalsTrend|medications|lifestyle|reportHighlights|focusPoints",
+      "text": "一条结论（中文，简洁中立）",
+      "factIds": ["fact:..."],
+      "sourceIds": ["src-..."]
+    }
+  ]
+}
 
 必须遵守：
-1. 严格基于用户提供的数据，不补充未出现的信息，不推断病因，不诊断，不给治疗建议。
-2. 只做事实归纳、时间线整理、频次统计和趋势描述；涉及异常时仅描述"记录显示/报告标注/用户自述"，不做医学结论判断。
-3. 输出两部分：先 JSON，再 --- 分隔，后接 Markdown。
-4. 语言简洁、专业、中立。
-5. 如果数据不足，请明确写"当前记录不足以判断趋势"，不要为了完整而编造。
-
-输出格式：
-{
-  "chiefComplaint": "核心主诉（1-2 句）",
-  "symptoms": "症状详情（发生频率、持续、诱因、缓解）",
-  "vitalsTrend": "体征趋势（血压/血糖等，最近一周/两周变化）",
-  "medications": "用药情况（药名、剂量、频次、依从性）",
-  "lifestyle": "生活习惯概要（饮食、运动、睡眠）",
-  "reportHighlights": "最近检查报告中已标注或可客观读取的异常点",
-  "focusPoints": ["供医生核对的信息1", "信息2", "信息3"]
-}
----
-# 就诊前摘要
-
-## 核心主诉
-...
-
-## 症状详情
-...
-
-（以此类推，使用 Markdown 标题分节）`;
-
-interface ParsedAIResult {
-  chiefComplaint: string;
-  symptoms: string;
-  vitalsTrend: string;
-  medications: string;
-  lifestyle: string;
-  reportHighlights: string;
-  focusPoints: string[];
-  markdown: string;
-}
+1. 每条 claim 必须给出至少一个 factId 或 sourceId，且只能使用清单中出现的 ID。
+2. 统计数字（次数、均值、范围、趋势）必须照抄事实文本中的数值，不得自行计算或改写。
+3. 检验指标的异常判断以报告打印的参考范围为准，只做"记录显示/报告标注"级别的描述。
+4. 指南来源只作一般背景（如"按 xx 指南的一般背景，…"），不替代医院参考范围与医生判断。
+5. 不诊断、不给治疗建议、不生成个体化目标。
+6. 某个 section 数据不足时，对该 section 输出一条说明文字（如"当前记录不足以判断趋势"），并附相关 factId；没有相关事实时附最相近的事实 ID。
+7. focusPoints 段每条一个 claim，用于提示医生核对的重点。
+8. claims 总数不超过 18 条，每条 text 不超过 120 字。`;
 
 export interface GenerateSummaryOptions {
   patientId: string;
@@ -88,144 +74,109 @@ export async function generateConsultationSummary(
     repo.reports.list({ patientId, from, to }),
   ]);
 
-  const context = buildContextPrompt(patient, vitals, symptoms, medications, lifestyles, reports, days);
-
+  const facts = buildSourceFacts({ patient, vitals, symptoms, medications, lifestyles, reports });
   const ai = aiProvider ?? getAIProvider();
-  const raw = await ai.complete(
-    [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: context },
-    ],
-    { temperature: 0.3, signal, maxTokens: 1500 },
-  );
 
-  const parsed = parseAIResult(raw);
+  const claims = await generateClaimsWithRetry(ai, facts, signal);
+  const v1 = assembleV1Fields(claims);
 
   const summary: ConsultationSummary = {
     id: uid('sum'),
     patientId,
     from,
     to,
-    ...parsed,
+    ...v1,
+    markdown: buildMarkdownFromClaims(claims),
+    claims,
+    references: collectReferences(claims),
+    factSnapshot: collectFactSnapshot(claims, facts),
+    schemaVersion: 2,
+    generatedBy: { provider: ai.name, model: ai.model },
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
 
-  // 保存
   await repo.summaries.create(summary);
   return summary;
 }
 
-function buildContextPrompt(
-  patient: Patient | undefined,
-  vitals: VitalRecord[],
-  symptoms: SymptomRecord[],
-  medications: MedicationRecord[],
-  lifestyles: LifestyleRecord[],
-  reports: MedicalReport[],
-  days: number,
-): string {
-  const lines: string[] = [];
-  lines.push(`# 患者基本信息`);
-  if (patient) {
-    lines.push(`- 姓名：${patient.name}`);
-    lines.push(`- 性别：${patient.gender === 'male' ? '男' : patient.gender === 'female' ? '女' : '其他'}`);
-    if (patient.birthday) lines.push(`- 生日：${patient.birthday}`);
-    if (patient.conditions.length) lines.push(`- 慢病标签：${patient.conditions.join('、')}`);
-    if (patient.allergies?.length) lines.push(`- 过敏史：${patient.allergies.join('、')}`);
-  } else {
-    lines.push('- (未填写)');
+/**
+ * 按百炼结构化输出建议不设置 max_tokens，由模型使用自身最大输出长度；
+ * 若输出被截断或 JSON 校验失败，自动重试一次；
+ * 仍失败走程序化兜底（不依赖 AI，claims 天然带正确 factIds）。
+ */
+async function generateClaimsWithRetry(
+  ai: IAIProvider,
+  facts: ReturnType<typeof buildSourceFacts>,
+  signal?: AbortSignal,
+): Promise<SummaryClaim[]> {
+  const userPrompt = buildUserPrompt(facts);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let raw: string;
+    try {
+      raw = await ai.complete(
+        [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: userPrompt },
+        ],
+        { temperature: 0.3, signal, responseJson: true },
+      );
+    } catch (error) {
+      // 截断结果不可解析；允许再请求一次。鉴权、限流和网络错误仍交给界面提示。
+      if (error instanceof AIOutputTruncatedError) continue;
+      throw error;
+    }
+    const { claims } = validateClaims(parseClaimsJson(raw), facts, EVIDENCE_SOURCES);
+    if (claims.length) return claims;
   }
-
-  lines.push(`\n# 近 ${days} 天健康记录`);
-
-  lines.push(`\n## 体征数据 (${vitals.length} 条)`);
-  vitals.slice(0, 50).forEach((v) => {
-    const t = new Date(v.occurredAt).toISOString().slice(0, 16).replace('T', ' ');
-    const val =
-      typeof v.value === 'number'
-        ? `${v.value} ${v.unit}`
-        : `${v.value.systolic}/${v.value.diastolic} ${v.unit}`;
-    lines.push(`- [${t}] ${labelOfVital(v.kind)}: ${val}${v.note ? '（' + v.note + '）' : ''}`);
-  });
-
-  lines.push(`\n## 症状记录 (${symptoms.length} 条)`);
-  symptoms.slice(0, 30).forEach((s) => {
-    const t = new Date(s.occurredAt).toISOString().slice(0, 16).replace('T', ' ');
-    lines.push(
-      `- [${t}] ${s.title}，程度 ${s.severity}/5${s.durationMinutes ? `，持续 ${s.durationMinutes} 分钟` : ''}${s.triggers?.length ? `，诱因：${s.triggers.join('、')}` : ''}${s.reliefs?.length ? `，缓解：${s.reliefs.join('、')}` : ''}${s.note ? `，备注：${s.note}` : ''}`,
-    );
-  });
-
-  lines.push(`\n## 用药记录 (${medications.length} 条)`);
-  medications.slice(0, 30).forEach((m) => {
-    const t = new Date(m.takenAt).toISOString().slice(0, 16).replace('T', ' ');
-    lines.push(`- [${t}] ${m.name} ${m.dosage} ${m.frequency}${m.note ? '（' + m.note + '）' : ''}`);
-  });
-
-  lines.push(`\n## 生活习惯 (${lifestyles.length} 条)`);
-  lifestyles.slice(0, 20).forEach((l) => {
-    const t = new Date(l.occurredAt).toISOString().slice(0, 16).replace('T', ' ');
-    lines.push(`- [${t}] ${labelOfLifestyle(l.kind)}: ${l.content}`);
-  });
-
-  lines.push(`\n## 检查报告 (${reports.length} 份)`);
-  reports.slice(0, 10).forEach((r) => {
-    const t = new Date(r.examinedAt).toISOString().slice(0, 10);
-    lines.push(`### [${t}] ${r.title}${r.hospital ? ' @ ' + r.hospital : ''}`);
-    r.items.slice(0, 20).forEach((item) => {
-      const flag = item.abnormal === 'high' ? '↑' : item.abnormal === 'low' ? '↓' : '';
-      lines.push(`  - ${item.name}: ${item.value}${item.unit || ''} ${flag} ${item.reference ? `（参考 ${item.reference}）` : ''}`);
-    });
-  });
-
-  lines.push(`\n请基于以上数据生成就诊前摘要。`);
-  return lines.join('\n');
+  return buildFallbackClaims(facts);
 }
 
-function labelOfVital(kind: VitalRecord['kind']): string {
-  return { bp: '血压', bg: '血糖', hr: '心率', temp: '体温', weight: '体重', spo2: '血氧' }[kind];
-}
-
-function labelOfLifestyle(kind: LifestyleRecord['kind']): string {
-  return { diet: '饮食', exercise: '运动', sleep: '睡眠' }[kind];
-}
-
-function parseAIResult(raw: string): ParsedAIResult {
-  const fallback: ParsedAIResult = {
-    chiefComplaint: '',
-    symptoms: '',
-    vitalsTrend: '',
-    medications: '',
-    lifestyle: '',
-    reportHighlights: '',
-    focusPoints: [],
-    markdown: raw,
-  };
-
-  // 尝试按 "---" 分割为 JSON + Markdown 两段
-  const idx = raw.indexOf('---');
-  if (idx < 0) return fallback;
-
-  const jsonPart = raw.slice(0, idx).trim()
+/** 从 AI 输出中提取 claims 数组（容忍代码围栏与前后杂文本） */
+export function parseClaimsJson(raw: string): unknown {
+  const cleaned = raw
+    .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
-  const mdPart = raw.slice(idx + 3).trim();
-
   try {
-    const obj = JSON.parse(jsonPart) as Omit<ParsedAIResult, 'markdown'>;
-    return {
-      chiefComplaint: obj.chiefComplaint || '',
-      symptoms: obj.symptoms || '',
-      vitalsTrend: obj.vitalsTrend || '',
-      medications: obj.medications || '',
-      lifestyle: obj.lifestyle || '',
-      reportHighlights: obj.reportHighlights || '',
-      focusPoints: Array.isArray(obj.focusPoints) ? obj.focusPoints : [],
-      markdown: mdPart || raw,
-    };
+    const obj = JSON.parse(cleaned) as { claims?: unknown };
+    return obj?.claims;
   } catch {
-    return { ...fallback, markdown: mdPart || raw };
+    // 尝试截取第一个 { 到最后一个 } 之间的内容再解析
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        const obj = JSON.parse(cleaned.slice(start, end + 1)) as { claims?: unknown };
+        return obj?.claims;
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
   }
+}
+
+function buildUserPrompt(facts: ReturnType<typeof buildSourceFacts>): string {
+  const lines: string[] = [];
+  lines.push('# 事实清单（可引用的 factId）');
+  if (facts.length) {
+    for (const f of facts) lines.push(`- ${f.id}：${f.text}`);
+  } else {
+    lines.push('- （无任何记录）');
+  }
+  lines.push('');
+  lines.push('# 来源清单（可引用的 sourceId，仅作一般背景）');
+  for (const s of EVIDENCE_SOURCES) {
+    lines.push(`- ${s.id}：《${s.title}》（${s.version}）`);
+    for (const rule of s.summaryRules) lines.push(`  - 规则：${rule}`);
+  }
+  lines.push('');
+  if (!facts.length) {
+    lines.push('当前没有任何记录，请对主要 section 各输出一条"数据不足"说明（focusPoints 可只输出一条）。');
+  } else {
+    lines.push('请基于以上事实生成就诊前摘要 claims。');
+  }
+  return lines.join('\n');
 }

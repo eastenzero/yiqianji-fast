@@ -134,7 +134,7 @@ class ServerAIProxy implements IAIProvider { ... }
 
 - 默认数据保存在浏览器 IndexedDB 中
 - 用户主动点击"生成短链二维码"时，会上传本次医生视图所需的精简摘要字段到临时分享存储
-- 短链分享不上传原始报告图片、完整本地数据库或 AI 原始 Markdown，有效期为 7 天
+- 短链分享不上传原始报告图片、完整本地数据库或 AI 原始 Markdown，默认匿名（可勾选附姓名），有效期为 24 小时，可随时手动撤销
 - 用户自行配置的 API Key 仅存在浏览器 localStorage，调用时直接从浏览器 → 对应模型服务。
 - 平台提供的 5 次试用通过 `/api/trial-summary` 服务端代理，Key 以 EdgeOne Secret `QWEN_TRIAL_API_KEY` 保存，不进入前端产物。
 

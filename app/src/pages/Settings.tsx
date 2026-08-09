@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ChevronLeft,
   Eye,
@@ -20,17 +21,26 @@ import {
   Shield,
   BadgeCheck,
   Loader2,
+  FileImage,
+  ImageOff,
+  CloudOff,
 } from 'lucide-react';
 import {
   getRuntimeConfig,
   setRuntimeConfig,
   setProvider,
   hasValidAPIKey,
+  hasValidOCRKey,
+  getPlatformTrialRemaining,
+  getPlatformTrialTotal,
+  hasCloudConsent,
+  revokeCloudConsent,
   PROVIDERS,
   type ProviderKey,
 } from '@/lib/config';
 import { resetAIProvider } from '@/services/ai';
 import { resetOCRProvider } from '@/services/ocr';
+import { db } from '@/services/storage';
 import {
   wipeAllData,
   ensureEmptyPatient,
@@ -39,7 +49,8 @@ import {
 } from '@/services/seed';
 import { downloadJSON, importFromFile } from '@/services/data-io';
 import { useAppStore } from '@/stores/app-store';
-import { cn } from '@/lib/utils';
+import { cn, formatFriendlyDate } from '@/lib/utils';
+import type { MedicalReport } from '@/types';
 
 type TabKey = 'custom' | 'membership';
 
@@ -121,7 +132,7 @@ export default function Settings() {
       qwenBaseUrl: baseUrl.trim(),
       qwenTextModel: textModel.trim(),
       qwenVlModel: vlModel.trim(),
-      ocrUseSeparateKey,
+      ocrUseSeparateKey: provider !== 'qwen' ? true : ocrUseSeparateKey,
       ocrQwenApiKey: ocrKey.trim(),
     });
     resetAIProvider();
@@ -145,6 +156,7 @@ export default function Settings() {
 
   const meta = PROVIDERS[provider];
   const keyValid = hasValidAPIKey();
+  const ocrKeyValid = hasValidOCRKey();
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-10">
@@ -348,15 +360,20 @@ export default function Settings() {
             <div
               className={cn(
                 'text-xs rounded-xl px-4 py-3 flex items-center gap-2 font-medium',
-                keyValid
+                keyValid && ocrKeyValid
                   ? 'bg-primary-fixed/40 text-primary'
                   : 'bg-tertiary-fixed/60 text-on-tertiary-fixed',
               )}
             >
-              {keyValid ? (
+              {keyValid && ocrKeyValid ? (
                 <>
                   <Check className="w-4 h-4 shrink-0" />
                   API 配置已就绪，可以生成摘要与识别报告
+                </>
+              ) : keyValid ? (
+                <>
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  摘要配置已就绪；报告识别需单独填写通义 Key 或使用平台试用
                 </>
               ) : (
                 <>
@@ -384,16 +401,17 @@ export default function Settings() {
             <label className="flex items-center gap-3 cursor-pointer group select-none">
               <input
                 type="checkbox"
-                checked={!ocrUseSeparateKey}
+                checked={provider === 'qwen' && !ocrUseSeparateKey}
+                disabled={provider !== 'qwen'}
                 onChange={(e) => setOcrUseSeparateKey(!e.target.checked)}
-                className="w-4 h-4 accent-primary"
+                className="w-4 h-4 accent-primary disabled:opacity-40"
               />
               <span className="text-sm text-on-surface">
                 与主 API Key 共用（当主 Provider 是"阿里通义千问"时可用）
               </span>
             </label>
 
-            {ocrUseSeparateKey && (
+            {(provider !== 'qwen' || ocrUseSeparateKey) && (
               <div>
                 <label className="text-xs text-secondary font-medium">
                   OCR 独立 API Key（阿里通义）
@@ -424,6 +442,9 @@ export default function Settings() {
 
       {/* === Tab 2: 会员 === */}
       {tab === 'membership' && <MembershipTab />}
+
+      {/* 隐私与数据（Tab 外公共） */}
+      <PrivacySection patientId={currentPatientId} />
 
       {/* 数据管理（Tab 外公共） */}
       <DataSection
@@ -742,6 +763,303 @@ function Perk({ label, hint }: { label: string; hint: string }) {
   );
 }
 
+/* ============== 隐私与数据 ============== */
+
+function PrivacySection({ patientId }: { patientId: string | null }) {
+  const counts = useLiveQuery(
+    async () => ({
+      vitals: await db.vitals.count(),
+      symptoms: await db.symptoms.count(),
+      medications: await db.medications.count(),
+      lifestyles: await db.lifestyles.count(),
+      reports: await db.reports.count(),
+      summaries: await db.summaries.count(),
+    }),
+    [],
+  );
+
+  const reports = useLiveQuery(
+    async () =>
+      patientId
+        ? db.reports.where('patientId').equals(patientId).reverse().sortBy('examinedAt')
+        : [],
+    [patientId],
+    [] as MedicalReport[],
+  );
+
+  const [storageUsage, setStorageUsage] = useState<{ usage: number; quota: number } | null>(null);
+  useEffect(() => {
+    navigator.storage
+      ?.estimate?.()
+      .then((est) => {
+        if (typeof est.usage === 'number') {
+          setStorageUsage({ usage: est.usage, quota: est.quota ?? 0 });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const trialRemaining = getPlatformTrialRemaining();
+  const [consentGiven, setConsentGiven] = useState(hasCloudConsent());
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirmWipeAll, setConfirmWipeAll] = useState(false);
+  const [confirmDeleteImageId, setConfirmDeleteImageId] = useState<string | null>(null);
+  const [confirmDeleteReportId, setConfirmDeleteReportId] = useState<string | null>(null);
+
+  const deleteImage = async (id: string) => {
+    // 仅清空原图，保留结构化指标；不可恢复
+    await db.reports.update(id, { imageDataUrl: '', updatedAt: Date.now() });
+    setConfirmDeleteImageId(null);
+  };
+
+  const deleteReport = async (id: string) => {
+    await db.reports.delete(id);
+    setConfirmDeleteReportId(null);
+  };
+
+  const onRevokeConsent = () => {
+    revokeCloudConsent();
+    setConsentGiven(false);
+    setConfirmRevoke(false);
+  };
+
+  const onWipeAll = async () => {
+    await db.delete();
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('yiqianji.'))
+      .forEach((k) => localStorage.removeItem(k));
+    location.reload();
+  };
+
+  const countItems: { label: string; value: number | undefined }[] = [
+    { label: '体征', value: counts?.vitals },
+    { label: '症状', value: counts?.symptoms },
+    { label: '用药', value: counts?.medications },
+    { label: '生活习惯', value: counts?.lifestyles },
+    { label: '报告', value: counts?.reports },
+    { label: '摘要', value: counts?.summaries },
+  ];
+
+  return (
+    <section className="bg-white rounded-3xl p-6 shadow-[0_4px_20px_rgba(0,102,136,0.04)] border border-surface-container space-y-5">
+      <div>
+        <h3 className="font-bold text-on-surface flex items-center gap-2 font-headline">
+          <Shield className="w-4 h-4 text-primary" />
+          隐私与数据
+        </h3>
+        <p className="text-xs text-secondary mt-1 leading-relaxed">
+          本地健康数据保存在浏览器 IndexedDB 中；只有你主动使用试用服务或填写 API Key 时才会联网调用模型。
+        </p>
+      </div>
+
+      {/* 数据清单 */}
+      <div>
+        <div className="text-xs font-bold text-primary-container mb-2 uppercase tracking-widest">
+          本地数据清单
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {countItems.map((c) => (
+            <div
+              key={c.label}
+              className="rounded-xl bg-surface-container-low px-3 py-2.5 text-center"
+            >
+              <div className="text-lg font-extrabold text-on-surface font-headline">
+                {c.value ?? '—'}
+              </div>
+              <div className="text-[11px] text-outline">{c.label}</div>
+            </div>
+          ))}
+        </div>
+        {storageUsage && (
+          <p className="text-[11px] text-outline mt-2">
+            浏览器存储用量约 {(storageUsage.usage / 1024 / 1024).toFixed(1)} MB
+            {storageUsage.quota > 0 &&
+              ` / 可用上限 ${(storageUsage.quota / 1024 / 1024 / 1024).toFixed(1)} GB`}
+          </p>
+        )}
+      </div>
+
+      {/* 报告管理 */}
+      <div>
+        <div className="text-xs font-bold text-primary-container mb-2 uppercase tracking-widest">
+          报告管理
+        </div>
+        {reports.length === 0 ? (
+          <p className="text-xs text-outline">当前档案还没有报告。</p>
+        ) : (
+          <ul className="space-y-3">
+            {reports.map((r) => (
+              <li
+                key={r.id}
+                className="rounded-2xl border border-surface-container p-3 space-y-2"
+              >
+                <div className="flex items-center gap-3">
+                  {r.imageDataUrl ? (
+                    <img
+                      src={r.imageDataUrl}
+                      alt={r.title}
+                      className="w-12 h-12 rounded-lg object-cover border border-surface-container shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg bg-surface-container-low flex items-center justify-center shrink-0">
+                      <FileImage className="w-5 h-5 text-outline" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-sm text-on-surface truncate">{r.title}</p>
+                    <p className="text-[11px] text-outline">{formatFriendlyDate(r.examinedAt)}</p>
+                  </div>
+                  <div className="flex gap-1.5 shrink-0">
+                    <button
+                      onClick={() => setConfirmDeleteImageId(r.id)}
+                      disabled={!r.imageDataUrl}
+                      className="h-8 px-2.5 rounded-lg bg-tertiary-fixed/60 text-on-tertiary-fixed text-xs font-semibold disabled:opacity-40 flex items-center gap-1"
+                    >
+                      <ImageOff className="w-3.5 h-3.5" />
+                      删除原图
+                    </button>
+                    <button
+                      onClick={() => setConfirmDeleteReportId(r.id)}
+                      className="h-8 px-2.5 rounded-lg bg-error-container/50 text-error text-xs font-semibold flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      删除报告
+                    </button>
+                  </div>
+                </div>
+                {confirmDeleteImageId === r.id && (
+                  <div className="flex items-center gap-2 p-2.5 bg-tertiary-fixed/40 rounded-xl text-xs">
+                    <AlertTriangle className="w-4 h-4 text-tertiary shrink-0" />
+                    <span className="flex-1">
+                      删除后原图不可恢复，已识别的结构化指标会保留。
+                    </span>
+                    <button
+                      onClick={() => deleteImage(r.id)}
+                      className="px-2.5 py-1 rounded-lg bg-tertiary text-white font-semibold"
+                    >
+                      确认
+                    </button>
+                    <button
+                      onClick={() => setConfirmDeleteImageId(null)}
+                      className="px-2.5 py-1 rounded-lg bg-surface-container font-medium"
+                    >
+                      取消
+                    </button>
+                  </div>
+                )}
+                {confirmDeleteReportId === r.id && (
+                  <div className="flex items-center gap-2 p-2.5 bg-error-container/40 rounded-xl text-xs">
+                    <AlertTriangle className="w-4 h-4 text-error shrink-0" />
+                    <span className="flex-1 text-error font-medium">
+                      将删除整份报告（含原图与全部指标），不可恢复。
+                    </span>
+                    <button
+                      onClick={() => deleteReport(r.id)}
+                      className="px-2.5 py-1 rounded-lg bg-error text-white font-semibold"
+                    >
+                      确认删除
+                    </button>
+                    <button
+                      onClick={() => setConfirmDeleteReportId(null)}
+                      className="px-2.5 py-1 rounded-lg bg-surface-container font-medium"
+                    >
+                      取消
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* 试用与云端 */}
+      <div className="space-y-3">
+        <div className="text-xs font-bold text-primary-container uppercase tracking-widest">
+          试用与云端
+        </div>
+        <div className="flex items-center justify-between rounded-xl bg-surface-container-low px-4 py-3">
+          <div className="text-sm">
+            <span className="font-bold text-on-surface">免费试用</span>
+            <span className="text-xs text-outline ml-2">报告识别与摘要共用</span>
+          </div>
+          <span className="text-sm font-bold text-primary">
+            剩余 {trialRemaining} / {getPlatformTrialTotal()} 次
+          </span>
+        </div>
+        <div className="flex items-center justify-between rounded-xl bg-surface-container-low px-4 py-3">
+          <div className="text-sm">
+            <span className="font-bold text-on-surface">云端处理同意</span>
+            <span className="text-xs text-outline ml-2">
+              {consentGiven ? '已同意（试用识别时生效）' : '未同意'}
+            </span>
+          </div>
+          {consentGiven && (
+            <button
+              onClick={() => setConfirmRevoke(true)}
+              className="h-8 px-3 rounded-lg bg-error-container/50 text-error text-xs font-semibold flex items-center gap-1"
+            >
+              <CloudOff className="w-3.5 h-3.5" />
+              撤回云端处理同意
+            </button>
+          )}
+        </div>
+        {confirmRevoke && (
+          <div className="flex items-center gap-2 p-3 bg-error-container/40 rounded-xl border border-error/20 text-xs">
+            <AlertTriangle className="w-4 h-4 text-error shrink-0" />
+            <span className="flex-1 text-error font-medium">
+              撤回后平台试用 OCR 将不可用（不影响摘要试用与已保存的本地数据）。
+            </span>
+            <button
+              onClick={onRevokeConsent}
+              className="px-2.5 py-1.5 rounded-lg bg-error text-white font-semibold"
+            >
+              确认撤回
+            </button>
+            <button
+              onClick={() => setConfirmRevoke(false)}
+              className="px-2.5 py-1.5 rounded-lg bg-surface-container font-medium"
+            >
+              取消
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 清除全部本地健康数据 */}
+      <div className="space-y-2">
+        <button
+          onClick={() => setConfirmWipeAll(true)}
+          className="w-full h-12 rounded-xl bg-error-container/40 text-error font-bold border border-error/20 hover:bg-error-container/60 transition flex items-center justify-center gap-2"
+        >
+          <Trash2 className="w-4 h-4" />
+          清除全部本地健康数据
+        </button>
+        {confirmWipeAll && (
+          <div className="flex items-center gap-2 p-3 bg-error-container/40 rounded-xl border border-error/20">
+            <AlertTriangle className="w-5 h-5 text-error shrink-0" />
+            <div className="flex-1 text-sm text-error font-medium">
+              将删除本地数据库与所有设置（含 API Key、同意记录），不可恢复。
+            </div>
+            <button
+              onClick={onWipeAll}
+              className="px-3 py-1.5 rounded-lg bg-error text-white text-sm font-semibold"
+            >
+              确认清除
+            </button>
+            <button
+              onClick={() => setConfirmWipeAll(false)}
+              className="px-3 py-1.5 rounded-lg bg-surface-container text-sm font-medium"
+            >
+              取消
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /* ============== 数据管理 ============== */
 
 function DataSection({
@@ -834,7 +1152,7 @@ function DataSection({
           我的数据
         </h3>
         <p className="text-xs text-secondary mt-1 leading-relaxed">
-          你的数据完整保存在浏览器 IndexedDB 中，从不出本机。
+          本地健康档案保存在浏览器 IndexedDB 中；仅在你主动识别、生成摘要或分享时，必要内容才会发送至所选服务。
           <br />
           支持导出 JSON 备份，换设备时一键还原。
         </p>

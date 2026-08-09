@@ -1,4 +1,10 @@
-import { AIProviderError, type ChatMessage, type CompletionOptions, type IAIProvider } from './types';
+import {
+  AIOutputTruncatedError,
+  AIProviderError,
+  type ChatMessage,
+  type CompletionOptions,
+  type IAIProvider,
+} from './types';
 
 /**
  * 阿里通义千问 OpenAI 兼容接口 Provider。
@@ -23,7 +29,7 @@ export class QwenProvider implements IAIProvider {
   readonly name = 'qwen';
   private readonly apiKey: string;
   private readonly baseUrl: string;
-  private readonly model: string;
+  readonly model: string;
 
   constructor(config: QwenProviderConfig) {
     if (!config.apiKey) {
@@ -40,8 +46,18 @@ export class QwenProvider implements IAIProvider {
       messages,
       temperature: options.temperature ?? 0.3,
     };
-    if (options.maxTokens) body.max_tokens = options.maxTokens;
-    if (options.responseJson) body.response_format = { type: 'json_object' };
+    const isDashScope = this.baseUrl.includes('dashscope.aliyuncs.com');
+    // 百炼官方建议结构化输出不要设置 max_tokens：默认即模型最大输出长度，
+    // 手动限制可能在 JSON 尚未闭合时截断。自定义兼容服务仍尊重调用方预算。
+    if (options.maxTokens && !(isDashScope && options.responseJson)) {
+      body.max_tokens = options.maxTokens;
+    }
+    if (options.responseJson) {
+      body.response_format = { type: 'json_object' };
+      // 通义 JSON Object 模式在非思考模式下更稳定，也避免思考内容占用输出预算。
+      // 该 Provider 也承载自定义 OpenAI 兼容地址，非百炼服务不发送通义私有参数。
+      if (isDashScope) body.enable_thinking = false;
+    }
 
     const resp = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
@@ -63,9 +79,20 @@ export class QwenProvider implements IAIProvider {
     }
 
     const data = (await resp.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string };
+        finish_reason?: string;
+      }>;
     };
-    const content = data.choices?.[0]?.message?.content;
+    const choice = data.choices?.[0];
+    if (choice?.finish_reason === 'length') {
+      throw new AIOutputTruncatedError(
+        '[QwenProvider] 输出达到 max_tokens，内容未完整生成',
+        resp.status,
+        data,
+      );
+    }
+    const content = choice?.message?.content;
     if (!content) {
       throw new AIProviderError('[QwenProvider] 响应格式异常：未找到 content', resp.status, data);
     }
