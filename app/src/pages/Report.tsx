@@ -194,10 +194,9 @@ export default function Report() {
             健康报告
           </h2>
           <p className="text-secondary font-medium text-sm">
-            最后更新：{formatFriendlyDate(Date.now())}
+            面向医生的近期健康概览 · 更新于 {formatFriendlyDate(Date.now())}
           </p>
         </div>
-        <UploadCorner patientId={patientId} />
       </section>
 
       {/* 就诊述求摘要 */}
@@ -536,9 +535,16 @@ function ReportsTimelineCard({ reports }: { reports: MedicalReport[] }) {
       {reports.length === 0 ? (
         <div className="text-center py-8 text-outline text-sm">
           <FileImage className="w-10 h-10 mx-auto mb-2 opacity-30" />
-          还没有上传任何报告
-          <br />
-          <span className="text-xs opacity-80">点击页面右上"上传报告"</span>
+          还没有可供医生查看的检查报告
+          <div className="mt-3">
+            <Link
+              to="/record?type=report"
+              className="inline-flex items-center gap-1.5 text-primary font-semibold hover:underline"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              前往记录页上传
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="space-y-6 relative before:absolute before:left-[19px] before:top-2 before:bottom-2 before:w-px before:bg-outline-variant/30">
@@ -622,7 +628,7 @@ function ReportsTimelineCard({ reports }: { reports: MedicalReport[] }) {
   );
 }
 
-function UploadCorner({ patientId }: { patientId: string }) {
+export function ReportUploadPanel({ patientId }: { patientId: string }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -697,52 +703,70 @@ function UploadCorner({ patientId }: { patientId: string }) {
 
   return (
     <>
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-        capture="environment"
-        hidden
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onFile(f);
-        }}
-      />
-      <button
-        onClick={() => fileInputRef.current?.click()}
-        disabled={uploading}
-        className={cn(
-          'h-12 px-5 rounded-xl bg-gradient-medical text-white font-semibold shadow-lg active:scale-95 transition flex items-center gap-2 disabled:opacity-60 shrink-0',
-        )}
-      >
-        {uploading ? (
-          <>
-            <Loader2 className="w-4 h-4 animate-spin" />
-            AI 识别中
-          </>
-        ) : (
-          <>
-            <Upload className="w-4 h-4" />
-            上传报告
-          </>
-        )}
-      </button>
-      {error && (
-        <div className="basis-full text-sm text-error flex items-center gap-2 mt-1">
-          <X className="w-4 h-4" />
-          {error}
-          {!hasValidOCRKey() && (
-            <Link to="/settings" className="underline ml-1 flex items-center gap-1">
-              <KeyRound className="w-3 h-3" /> 去设置
-            </Link>
+      <section className="bg-white rounded-3xl p-6 shadow-sm border border-surface-container">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onFile(f);
+          }}
+        />
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-primary-fixed text-primary flex items-center justify-center shrink-0">
+            <FileImage className="w-6 h-6" />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-on-surface font-headline">上传检查报告</h3>
+            <p className="text-sm text-secondary mt-1 leading-relaxed">
+              拍照或选择检验报告，AI 会识别指标；异常与不确定项目需先核对。
+            </p>
+          </div>
+        </div>
+
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading}
+          className={cn(
+            'mt-5 w-full h-12 px-5 rounded-xl bg-gradient-medical text-white font-semibold shadow-lg active:scale-[0.98] transition flex items-center justify-center gap-2 disabled:opacity-60',
           )}
-        </div>
-      )}
-      {!directOk && trialConfigured && (
-        <div className="basis-full text-xs text-outline mt-1">
-          剩余免费试用 {trialRemaining} 次（与摘要共用）
-        </div>
-      )}
+        >
+          {uploading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              AI 识别中
+            </>
+          ) : (
+            <>
+              <Upload className="w-4 h-4" />
+              上传报告
+            </>
+          )}
+        </button>
+
+        {error && (
+          <div className="text-sm text-error flex items-start gap-2 mt-3">
+            <X className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{error}</span>
+            {!hasValidOCRKey() && (
+              <Link to="/settings" className="underline ml-auto shrink-0 flex items-center gap-1">
+                <KeyRound className="w-3 h-3" /> 去设置
+              </Link>
+            )}
+          </div>
+        )}
+        {!directOk && trialConfigured && (
+          <div className="text-xs text-outline mt-3 text-center">
+            剩余免费试用 {trialRemaining} 次（与摘要共用）
+          </div>
+        )}
+        <p className="text-xs text-outline mt-4 leading-relaxed">
+          图片会先在本机压缩并移除 EXIF；完成识别后，可在「报告」页查看医生版概览。
+        </p>
+      </section>
       {preview && <ReportReviewModal report={preview} onClose={() => setPreview(null)} />}
       {pendingConsentFile && (
         <CloudConsentModal
