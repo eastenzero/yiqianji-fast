@@ -180,8 +180,8 @@ function Step2({ onNext, onSkip, onBack }: StepProps) {
 // STEP 3
 function Step3({ onNext, onSkip, onBack }: StepProps) {
   return (
-    <div className="bg-surface text-on-surface flex flex-col min-h-screen absolute inset-0 overflow-y-auto hidden-scrollbar pb-[100px]">
-      <header className="bg-surface/90 backdrop-blur-lg sticky top-0 z-50 flex justify-between items-center w-full px-6 py-4">
+    <div className="bg-surface text-on-surface flex flex-col h-full min-h-0 absolute inset-0 overflow-hidden">
+      <header className="bg-surface/90 backdrop-blur-lg shrink-0 z-50 flex justify-between items-center w-full px-6 py-4">
         <div className="flex items-center gap-2">
           <button
             onClick={onBack}
@@ -200,7 +200,7 @@ function Step3({ onNext, onSkip, onBack }: StepProps) {
           跳过
         </button>
       </header>
-      <main className="flex-grow w-full max-w-md mx-auto px-6 pt-6 pb-32">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain hidden-scrollbar w-full max-w-md mx-auto px-6 pt-6 pb-8">
         <section className="mb-8 text-left">
           <h1 className="text-3xl font-extrabold text-on-surface leading-tight tracking-tight mb-4 font-headline">
             一份摘要，
@@ -285,7 +285,7 @@ function Step3({ onNext, onSkip, onBack }: StepProps) {
           <div className="absolute -z-10 -bottom-4 -right-4 w-full h-full bg-primary-container/10 rounded-xl" />
         </div>
       </main>
-      <footer className="fixed bottom-0 left-0 right-0 p-6 bg-surface/90 backdrop-blur-md z-50">
+      <footer className="shrink-0 p-6 pt-4 bg-surface/90 backdrop-blur-md z-50 border-t border-surface-container/60">
         <div className="max-w-md mx-auto">
           <div className="flex justify-center gap-3 mb-6">
             <div className="w-2.5 h-2.5 rounded-full bg-surface-container-highest" />

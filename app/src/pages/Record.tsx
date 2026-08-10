@@ -1,18 +1,20 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Activity, Stethoscope, Pill, Utensils, Plus } from 'lucide-react';
+import { Activity, Stethoscope, Pill, Utensils, Plus, FileUp } from 'lucide-react';
 import { db, getRepositories } from '@/services/storage';
 import { useAppStore } from '@/stores/app-store';
 import { cn, formatFriendlyDate } from '@/lib/utils';
+import { ReportUploadPanel } from '@/pages/Report';
 
-type Tab = 'vital' | 'symptom' | 'lifestyle' | 'medication';
+type Tab = 'vital' | 'symptom' | 'lifestyle' | 'medication' | 'report';
 
 const TABS: { key: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: 'vital', label: '体征', icon: Activity },
   { key: 'symptom', label: '症状', icon: Stethoscope },
   { key: 'medication', label: '用药', icon: Pill },
   { key: 'lifestyle', label: '生活', icon: Utensils },
+  { key: 'report', label: '报告', icon: FileUp },
 ];
 
 export default function Record() {
@@ -28,7 +30,7 @@ export default function Record() {
       </header>
 
       {/* Tab 切换 */}
-      <div className="flex gap-2 bg-surface-container-low p-1.5 rounded-2xl overflow-x-auto hide-scrollbar">
+      <div className="flex gap-1 bg-surface-container-low p-1.5 rounded-2xl overflow-x-auto hide-scrollbar">
         {TABS.map((t) => {
           const active = tab === t.key;
           const Icon = t.icon;
@@ -37,7 +39,7 @@ export default function Record() {
               key={t.key}
               onClick={() => setTab(t.key)}
               className={cn(
-                'flex-1 min-w-[72px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm transition-all',
+                'flex-1 min-w-[60px] flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-xl font-semibold text-sm transition-all',
                 active
                   ? 'bg-white text-primary shadow-sm'
                   : 'text-secondary hover:text-primary',
@@ -54,8 +56,16 @@ export default function Record() {
       {tab === 'symptom' && <SymptomTab />}
       {tab === 'medication' && <MedicationTab />}
       {tab === 'lifestyle' && <LifestyleTab />}
+      {tab === 'report' && <ReportTab />}
     </div>
   );
+}
+
+// ============ 检查报告录入 ============
+function ReportTab() {
+  const patientId = useAppStore((s) => s.currentPatientId)!;
+
+  return <ReportUploadPanel patientId={patientId} />;
 }
 
 // ============ 体征 ============

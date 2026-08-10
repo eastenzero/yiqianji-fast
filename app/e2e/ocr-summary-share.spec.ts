@@ -296,7 +296,7 @@ test('上传报告 → 核对异常 → 带来源摘要 → 匿名分享 → 撤
   await expect(page.getByRole('heading', { name: '医前记' })).toBeVisible();
 
   // 2) 上传报告：正常项自动导入，异常项进入待核对
-  await page.goto('/report');
+  await page.goto('/record?type=report');
   const uploadButton = page.getByRole('button', { name: '上传报告' });
   await expect(uploadButton).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles(FIXTURE_IMAGE);
@@ -318,6 +318,10 @@ test('上传报告 → 核对异常 → 带来源摘要 → 匿名分享 → 撤
   await expect(page.getByText(/待核对 ·/)).toHaveCount(0);
   await page.getByRole('button', { name: '完成' }).click();
   await expect(page.getByText('报告核对', { exact: true })).toHaveCount(0);
+
+  // 上传属于记录流；医生版报告页只负责展示与核对，不再放上传入口
+  await page.goto('/report');
+  await expect(page.getByRole('button', { name: '上传报告' })).toHaveCount(0);
 
   // 报告时间线出现该报告卡片
   await expect(page.getByText('血常规检查报告')).toBeVisible();
