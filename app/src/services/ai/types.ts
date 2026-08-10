@@ -22,6 +22,8 @@ export interface CompletionOptions {
 export interface IAIProvider {
   /** 提供商名称，如 "qwen" / "deepseek" */
   readonly name: string;
+  /** 当前使用的模型名（可选，用于摘要 generatedBy 追溯） */
+  readonly model?: string;
   /** 一次性返回完整文本 */
   complete(messages: ChatMessage[], options?: CompletionOptions): Promise<string>;
   /** 流式输出（可选，未对接前可不实现） */
@@ -36,5 +38,22 @@ export class AIProviderError extends Error {
   ) {
     super(message);
     this.name = 'AIProviderError';
+  }
+}
+
+/**
+ * 模型因为 max_tokens 达到上限而停止生成。
+ *
+ * 这与网络错误、鉴权失败不同：调用方可以在保持同一输入的前提下，
+ * 使用更高的输出预算重试，而不应把被截断的 JSON 当成普通解析失败。
+ */
+export class AIOutputTruncatedError extends AIProviderError {
+  constructor(
+    message = 'AI 输出达到长度上限，内容未完整生成',
+    status?: number,
+    raw?: unknown,
+  ) {
+    super(message, status, raw);
+    this.name = 'AIOutputTruncatedError';
   }
 }

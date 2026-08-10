@@ -30,8 +30,9 @@
     }
   },
   "include": [
-    "src",
-    "video",
-    "remotion.config.ts"
+    "src"
+  ],
+  "exclude": [
+    "video"
   ]
 }

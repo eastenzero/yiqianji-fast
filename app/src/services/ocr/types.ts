@@ -1,23 +1,11 @@
-import type { ReportItem } from '@/types';
+import type { OCRResult } from './schema';
+
+export type { OCRResult, OCRReportItem } from './schema';
+export { OCRValidationError, cleanModelJson, ocrResultSchema, ocrReportItemSchema } from './schema';
 
 /**
  * OCR Provider 抽象：从图片中提取文字 + 结构化报告指标。
  */
-
-export interface OCRResult {
-  /** 原始 OCR 文本 */
-  rawText: string;
-  /** 解析出的结构化指标（若模型支持则非空） */
-  items: ReportItem[];
-  /** AI 对报告的点评（可选） */
-  aiNotes?: string;
-  /** 报告标题猜测 */
-  title?: string;
-  /** 医院名称 */
-  hospital?: string;
-  /** 检查日期（ISO） */
-  examinedAt?: string;
-}
 
 export interface IOCRProvider {
   readonly name: string;

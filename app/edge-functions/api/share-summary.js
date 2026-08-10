@@ -1,19 +1,20 @@
 import { getStore } from '@edgeone/pages-blob';
+import { TOKEN_PATTERN, sanitizePayload } from './_share-payload.js';
 
 /**
  * EdgeOne Makers Function — 医生分享短链 API
  *
- * POST /api/share-summary  → 创建分享，存入 Blob，返回 { token, expiresAt }
- * GET  /api/share-summary?token=xxx → 读取分享数据
+ * POST   /api/share-summary  → 创建分享，存入 Blob，返回 { token, expiresAt }
+ * GET    /api/share-summary?token=xxx → 读取分享数据
+ * DELETE /api/share-summary?token=xxx（或 JSON body { token }）→ 撤销分享
  *
  * Blob 命名空间: doctor-shares（首次调用时由平台自动创建）
  */
 
-const MAX_BODY_BYTES = 24 * 1024;
-const EXPIRES_IN_MS = 7 * 24 * 60 * 60 * 1000; // 7 天
+const MAX_BODY_BYTES = 48 * 1024; // 摘要 v2 起携带 claims + factSnapshot，放宽上限
+const EXPIRES_IN_MS = 24 * 60 * 60 * 1000; // 24 小时
 const SHARE_STORE_NAME = 'doctor-shares';
 const SHARE_KEY_PREFIX = 'shares/';
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{12}$/;
 
 // ─── POST ───────────────────────────────────────────────
 export async function onRequestPost({ request }) {
@@ -99,6 +100,49 @@ export async function onRequestGet({ request }) {
   return json(record);
 }
 
+// ─── DELETE（撤销分享） ─────────────────────────────────
+export async function onRequestDelete({ request }) {
+  const url = new URL(request.url);
+  let token = url.searchParams.get('token');
+  if (!token) {
+    try {
+      const body = await request.json();
+      token = typeof body?.token === 'string' ? body.token : '';
+    } catch {
+      token = '';
+    }
+  }
+  if (!token) {
+    return json({ error: 'Missing token parameter' }, 400);
+  }
+  if (!TOKEN_PATTERN.test(token)) {
+    return json({ error: 'Invalid token parameter' }, 400);
+  }
+
+  const store = getShareStore();
+  let record;
+  try {
+    record = await store.get(shareKey(token), {
+      type: 'json',
+      consistency: 'strong',
+    });
+  } catch (error) {
+    console.error('Blob share read failed', error);
+    return json({ error: '临时分享服务暂不可用，请稍后重试' }, 503);
+  }
+  if (!record || typeof record !== 'object') {
+    return json({ error: '分享不存在或已被删除' }, 404);
+  }
+
+  try {
+    await store.delete(shareKey(token));
+  } catch (error) {
+    console.error('Blob share delete failed', error);
+    return json({ error: '撤销失败，请稍后重试' }, 503);
+  }
+  return json({ revoked: true });
+}
+
 // ─── OPTIONS (CORS preflight) ───────────────────────────
 export async function onRequestOptions() {
   return new Response(null, {
@@ -108,49 +152,6 @@ export async function onRequestOptions() {
 }
 
 // ─── Helpers ────────────────────────────────────────────
-
-function sanitizePayload(value) {
-  if (!value || typeof value !== 'object') return null;
-  if (value.v !== 1) return null;
-  const s = value.summary;
-  if (!s || typeof s !== 'object') return null;
-
-  const from = asNumber(s.from);
-  const to = asNumber(s.to);
-  if (!from || !to) return null;
-
-  return {
-    v: 1,
-    patientName: trimString(value.patientName, 40),
-    summary: {
-      id: trimString(s.id, 64) || 'share',
-      patientId: 'shared',
-      from,
-      to,
-      chiefComplaint: trimString(s.chiefComplaint, 600),
-      symptoms: trimString(s.symptoms, 1200),
-      vitalsTrend: trimString(s.vitalsTrend, 1200),
-      medications: trimString(s.medications, 1200),
-      lifestyle: trimString(s.lifestyle, 1200),
-      reportHighlights: trimString(s.reportHighlights, 1200),
-      focusPoints: Array.isArray(s.focusPoints)
-        ? s.focusPoints.map((item) => trimString(item, 200)).filter(Boolean).slice(0, 8)
-        : [],
-      markdown: '',
-      createdAt: asNumber(s.createdAt) || Date.now(),
-      updatedAt: asNumber(s.updatedAt) || Date.now(),
-    },
-  };
-}
-
-function trimString(value, max) {
-  if (typeof value !== 'string') return '';
-  return value.trim().slice(0, max);
-}
-
-function asNumber(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
 
 function createToken() {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -181,7 +182,7 @@ function shareKey(token) {
 function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '86400',
   };

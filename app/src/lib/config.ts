@@ -6,7 +6,12 @@
 
 const LS_KEY = 'yiqianji.config.v1';
 const TRIAL_LS_KEY = 'yiqianji.trial.v1';
+const CLOUD_CONSENT_LS_KEY = 'yiqianji.cloud-consent.v1';
+const DEVICE_ID_LS_KEY = 'yiqianji.device-id.v1';
 const TRIAL_TOTAL = 5;
+
+/** 云端处理同意的当前版本；版本升级后旧同意自动失效，需重新弹窗 */
+export const CLOUD_CONSENT_VERSION = '2026-08-ocr-v1';
 
 /** Provider 标识 */
 export type ProviderKey =
@@ -146,7 +151,7 @@ const DEFAULTS: RuntimeConfig = {
   qwenApiKey: '',
   qwenBaseUrl: PROVIDERS.qwen.baseUrl,
   qwenTextModel: PROVIDERS.qwen.defaultTextModel,
-  qwenVlModel: 'qwen-vl-plus',
+  qwenVlModel: 'qwen3.7-flash-2026-07-15',
   ocrUseSeparateKey: false,
   ocrQwenApiKey: '',
 };
@@ -264,10 +269,115 @@ export function consumePlatformTrial(): number {
   return Math.max(0, TRIAL_TOTAL - next);
 }
 
+/**
+ * 用服务端回传的已用次数同步本地显示，返回剩余次数。
+ * （服务端是额度真源，本地计数仅作 UI 展示）
+ */
+export function setPlatformTrialUsed(used: number): number {
+  const clamped = Math.max(0, Math.min(TRIAL_TOTAL, Math.round(used)));
+  localStorage.setItem(TRIAL_LS_KEY, String(clamped));
+  return TRIAL_TOTAL - clamped;
+}
+
+/** 试用 OCR 代理 URL：优先独立环境变量，否则从摘要试用 URL 派生 */
+export function getPlatformTrialOcrApiUrl(): string {
+  const explicit = import.meta.env.VITE_TRIAL_OCR_API_BASE;
+  if (explicit) return explicit;
+  const summaryUrl = getPlatformTrialApiUrl().replace(/\/+$/, '');
+  if (!summaryUrl) return '';
+  // 试用 OCR（Cloud Function）与摘要试用（Edge Function）部署在同一站点：
+  // 摘要为 .../api/trial-summary，OCR 为 .../api/trial-ocr，直接替换结尾；
+  // 若 URL 结构不符（未来变更），退化为在其后拼 /trial-ocr，由部署方用
+  // VITE_TRIAL_OCR_API_BASE 显式覆盖。
+  if (summaryUrl.endsWith('/trial-summary')) {
+    return `${summaryUrl.slice(0, -'/trial-summary'.length)}/trial-ocr`;
+  }
+  return `${summaryUrl}/trial-ocr`;
+}
+
+// ─── 云端处理同意 ─────────────────────────────────────────
+
+export function getCloudConsentVersion(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(CLOUD_CONSENT_LS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return typeof parsed.version === 'string' ? parsed.version : null;
+  } catch {
+    return null;
+  }
+}
+
+export function acceptCloudConsent(): void {
+  localStorage.setItem(
+    CLOUD_CONSENT_LS_KEY,
+    JSON.stringify({ version: CLOUD_CONSENT_VERSION, acceptedAt: new Date().toISOString() }),
+  );
+}
+
+export function revokeCloudConsent(): void {
+  localStorage.removeItem(CLOUD_CONSENT_LS_KEY);
+}
+
+/** 仅当存储的同意版本与当前版本一致才算有效 */
+export function hasCloudConsent(): boolean {
+  return getCloudConsentVersion() === CLOUD_CONSENT_VERSION;
+}
+
+// ─── 设备标识（试用额度维度）────────────────────────────
+
+function getDeviceId(): string {
+  if (typeof localStorage === 'undefined') return 'no-local-storage';
+  let id = localStorage.getItem(DEVICE_ID_LS_KEY);
+  if (!id) {
+    id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `fallback-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+    localStorage.setItem(DEVICE_ID_LS_KEY, id);
+  }
+  return id;
+}
+
+/**
+ * 设备标识的 SHA-256 hex（64 字符），作为服务端试用额度的 key。
+ * 非安全上下文（如 http://局域网 IP 访问）没有 crypto.subtle，退回
+ * FNV-1a 64 位哈希拼接填充到 64 hex——仅作额度标识，不做安全用途。
+ */
+export async function getDeviceHash(): Promise<string> {
+  const id = getDeviceId();
+  if (typeof crypto !== 'undefined' && crypto.subtle?.digest) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return fnvFallbackHash(id);
+}
+
+function fnvFallbackHash(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let out = '';
+  // 4 轮不同盐值的 FNV-1a 64 位，拼成 64 hex，与服务端正则 /^[a-f0-9]{64}$/ 对齐
+  for (let round = 0; round < 4; round += 1) {
+    let h = 0xcbf29ce484222325n ^ BigInt(round + 1);
+    for (const b of bytes) {
+      h ^= BigInt(b);
+      h = (h * 0x100000001b3n) & 0xffffffffffffffffn;
+    }
+    out += h.toString(16).padStart(16, '0');
+  }
+  return out;
+}
+
 /** OCR 需要的通义 VL Key（可能独立，也可能复用主 Key） */
 export function getOCRApiKey(): string {
   const cfg = getRuntimeConfig();
-  return cfg.ocrUseSeparateKey ? cfg.ocrQwenApiKey : cfg.qwenApiKey;
+  if (cfg.ocrUseSeparateKey) return cfg.ocrQwenApiKey;
+  // OCR 固定请求 DashScope。主 Provider 不是通义时，主 Key 属于另一家服务，
+  // 不能误当作通义 Key 发送，否则会绕过平台试用并稳定得到 401。
+  return cfg.provider === 'qwen' ? cfg.qwenApiKey : '';
 }
 
 export function hasValidOCRKey(): boolean {

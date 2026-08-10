@@ -5,16 +5,20 @@ import { Sparkles, Loader2, AlertCircle, Share2, Clock, KeyRound, RefreshCw } fr
 import { db } from '@/services/storage';
 import { useAppStore } from '@/stores/app-store';
 import { generateConsultationSummary } from '@/services/summary';
+import { ClaimsSection, hasTraceableClaims } from '@/components/SummaryClaims';
+import type { ConsultationSummary, SummaryClaim, SummaryClaimSection } from '@/types';
 import { PlatformTrialProvider } from '@/services/ai/trial-provider';
 import {
   canUsePlatformTrial,
   consumePlatformTrial,
+  getDeviceHash,
   getPlatformTrialApiUrl,
   getPlatformTrialRemaining,
   getPlatformTrialTotal,
   hasPlatformTrialService,
   hasValidAPIKey,
   hasValidUserAPIKey,
+  setPlatformTrialUsed,
 } from '@/lib/config';
 import { formatFriendlyDate } from '@/lib/utils';
 
@@ -34,6 +38,7 @@ export default function Summary() {
 
   const userKeyOk = hasValidUserAPIKey();
   const platformTrialReady = !userKeyOk && hasPlatformTrialService();
+  const isV2 = latest ? hasTraceableClaims(latest) : false;
 
   const handleGenerate = async () => {
     const useTrial = canUsePlatformTrial();
@@ -45,12 +50,34 @@ export default function Summary() {
     setGenerating(true);
     try {
       if (useTrial) {
-        await generateConsultationSummary({
-          patientId,
-          days: 14,
-          aiProvider: new PlatformTrialProvider(getPlatformTrialApiUrl()),
-        });
-        setTrialRemaining(consumePlatformTrial());
+        const provider = new PlatformTrialProvider(
+          getPlatformTrialApiUrl(),
+          await getDeviceHash(),
+        );
+        try {
+          await generateConsultationSummary({
+            patientId,
+            days: 14,
+            aiProvider: provider,
+          });
+        } catch (e) {
+          // 失败路径不扣本地计数；但服务端若回了 remaining（如额度用尽），同步显示
+          if (typeof provider.lastRemaining === 'number') {
+            setTrialRemaining(
+              setPlatformTrialUsed(getPlatformTrialTotal() - provider.lastRemaining),
+            );
+          }
+          throw e;
+        }
+        if (typeof provider.lastRemaining === 'number') {
+          // 新版服务端：remaining 是真源，回写本地显示
+          setTrialRemaining(
+            setPlatformTrialUsed(getPlatformTrialTotal() - provider.lastRemaining),
+          );
+        } else {
+          // 旧服务端无 remaining：本地自增兜底
+          setTrialRemaining(consumePlatformTrial());
+        }
       } else {
         await generateConsultationSummary({ patientId, days: 14 });
       }
@@ -159,41 +186,71 @@ export default function Summary() {
           </div>
 
           {/* 核心主诉 */}
-          {latest.chiefComplaint && (
-            <Section title="核心主诉" accent>
-              {latest.chiefComplaint}
-            </Section>
+          {isV2 ? (
+            <ClaimsSection
+              title="核心主诉"
+              claims={claimsOf(latest, 'chiefComplaint')}
+              factSnapshot={latest.factSnapshot}
+              variant="accent"
+            />
+          ) : (
+            latest.chiefComplaint && (
+              <Section title="核心主诉" accent>
+                {latest.chiefComplaint}
+              </Section>
+            )
           )}
 
           {/* 重点关注 */}
-          {latest.focusPoints?.length > 0 && (
-            <div>
-              <h3 className="text-xs font-bold text-primary-container mb-2 uppercase tracking-widest">
-                供医生核对的信息
-              </h3>
-              <ul className="space-y-2">
-                {latest.focusPoints.map((p, i) => (
-                  <li
-                    key={i}
-                    className="flex items-start gap-2 text-sm text-on-surface bg-primary-fixed/30 rounded-lg px-3 py-2"
-                  >
-                    <span className="text-primary font-bold shrink-0">{i + 1}.</span>
-                    {p}
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {isV2 ? (
+            <ClaimsSection
+              title="供医生核对的信息"
+              claims={claimsOf(latest, 'focusPoints')}
+              factSnapshot={latest.factSnapshot}
+              variant="focus"
+            />
+          ) : (
+            latest.focusPoints?.length > 0 && (
+              <div>
+                <h3 className="text-xs font-bold text-primary-container mb-2 uppercase tracking-widest">
+                  供医生核对的信息
+                </h3>
+                <ul className="space-y-2">
+                  {latest.focusPoints.map((p, i) => (
+                    <li
+                      key={i}
+                      className="flex items-start gap-2 text-sm text-on-surface bg-primary-fixed/30 rounded-lg px-3 py-2"
+                    >
+                      <span className="text-primary font-bold shrink-0">{i + 1}.</span>
+                      {p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
           )}
 
           <div className="grid grid-cols-1 gap-4">
-            {latest.symptoms && <Section title="症状详情">{latest.symptoms}</Section>}
-            {latest.vitalsTrend && <Section title="体征趋势">{latest.vitalsTrend}</Section>}
-            {latest.medications && <Section title="用药情况">{latest.medications}</Section>}
-            {latest.lifestyle && <Section title="生活习惯">{latest.lifestyle}</Section>}
-            {latest.reportHighlights && (
-              <div>
-                <Section title="报告异常点">{latest.reportHighlights}</Section>
-              </div>
+            {isV2 ? (
+              <>
+                <ClaimsSection title="症状详情" claims={claimsOf(latest, 'symptoms')} factSnapshot={latest.factSnapshot} />
+                <ClaimsSection title="体征趋势" claims={claimsOf(latest, 'vitalsTrend')} factSnapshot={latest.factSnapshot} />
+                <ClaimsSection title="用药情况" claims={claimsOf(latest, 'medications')} factSnapshot={latest.factSnapshot} />
+                <ClaimsSection title="生活习惯" claims={claimsOf(latest, 'lifestyle')} factSnapshot={latest.factSnapshot} />
+                <ClaimsSection title="报告异常点" claims={claimsOf(latest, 'reportHighlights')} factSnapshot={latest.factSnapshot} />
+              </>
+            ) : (
+              <>
+                {latest.symptoms && <Section title="症状详情">{latest.symptoms}</Section>}
+                {latest.vitalsTrend && <Section title="体征趋势">{latest.vitalsTrend}</Section>}
+                {latest.medications && <Section title="用药情况">{latest.medications}</Section>}
+                {latest.lifestyle && <Section title="生活习惯">{latest.lifestyle}</Section>}
+                {latest.reportHighlights && (
+                  <div>
+                    <Section title="报告异常点">{latest.reportHighlights}</Section>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -201,19 +258,24 @@ export default function Summary() {
           {latest.markdown && (
             <details className="group">
               <summary className="cursor-pointer text-sm font-semibold text-outline hover:text-primary">
-                查看 AI 原始摘要
+                {isV2 ? '查看 Markdown 摘要' : '查看 AI 原始摘要'}
               </summary>
               <MarkdownPreview source={latest.markdown} />
             </details>
           )}
 
-          <div className="text-center text-xs text-outline pt-4 border-t border-surface-container">
-            本摘要仅作信息整理，不可替代医生诊断
+          <div className="text-center text-xs text-outline pt-4 border-t border-surface-container space-y-1">
+            <p>本摘要仅作信息整理，不可替代医生诊断</p>
+            <p>检验异常以原报告参考范围为准；指南仅作一般背景</p>
           </div>
         </article>
       )}
     </div>
   );
+}
+
+function claimsOf(summary: ConsultationSummary, section: SummaryClaimSection): SummaryClaim[] {
+  return summary.claims?.filter((c) => c.section === section) ?? [];
 }
 
 function Section({

@@ -16,6 +16,8 @@ dist-ssr
 # Vite / PWA
 dev-dist
 .netlify
+test-results/
+playwright-report/
 
 # Large binaries
 public/downloads/*.apk

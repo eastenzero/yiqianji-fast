@@ -1,10 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { getShareStore } from './share-store.mjs';
+import { TOKEN_PATTERN, sanitizePayload } from '../../edge-functions/api/_share-payload.js';
 
-const MAX_BODY_BYTES = 24 * 1024;
-const EXPIRES_IN_MS = 7 * 24 * 60 * 60 * 1000;
+// 本地开发镜像：与 edge-functions/api/share-summary.js 保持同一套净化/有效期规则
+const MAX_BODY_BYTES = 48 * 1024;
+const EXPIRES_IN_MS = 24 * 60 * 60 * 1000; // 24 小时
 
 export async function handler(event) {
+  if (event.httpMethod === 'DELETE') {
+    return handleRevoke(event);
+  }
   if (event.httpMethod !== 'POST') {
     return json({ error: 'Method not allowed' }, 405);
   }
@@ -44,52 +49,32 @@ export async function handler(event) {
   return json({ token, expiresAt: record.expiresAt });
 }
 
+async function handleRevoke(event) {
+  let token = event.queryStringParameters?.token || '';
+  if (!token) {
+    try {
+      const body = JSON.parse(event.body || '{}');
+      token = typeof body?.token === 'string' ? body.token : '';
+    } catch {
+      token = '';
+    }
+  }
+  if (!TOKEN_PATTERN.test(token)) {
+    return json({ error: 'Invalid token' }, 400);
+  }
+
+  const store = getShareStore();
+  const record = await store.get(token, { type: 'json' });
+  if (!record) {
+    return json({ error: '分享不存在或已被删除' }, 404);
+  }
+  await store.delete(token);
+  return json({ revoked: true });
+}
+
 function getHeader(headers, key) {
   if (!headers) return '';
   return headers[key] || headers[key.toLowerCase()] || headers[key.toUpperCase()] || '';
-}
-
-function sanitizePayload(value) {
-  if (!value || typeof value !== 'object') return null;
-  if (value.v !== 1) return null;
-  const s = value.summary;
-  if (!s || typeof s !== 'object') return null;
-
-  const from = asNumber(s.from);
-  const to = asNumber(s.to);
-  if (!from || !to) return null;
-
-  return {
-    v: 1,
-    patientName: trimString(value.patientName, 40),
-    summary: {
-      id: trimString(s.id, 64) || 'share',
-      patientId: 'shared',
-      from,
-      to,
-      chiefComplaint: trimString(s.chiefComplaint, 600),
-      symptoms: trimString(s.symptoms, 1200),
-      vitalsTrend: trimString(s.vitalsTrend, 1200),
-      medications: trimString(s.medications, 1200),
-      lifestyle: trimString(s.lifestyle, 1200),
-      reportHighlights: trimString(s.reportHighlights, 1200),
-      focusPoints: Array.isArray(s.focusPoints)
-        ? s.focusPoints.map((item) => trimString(item, 200)).filter(Boolean).slice(0, 8)
-        : [],
-      markdown: '',
-      createdAt: asNumber(s.createdAt) || Date.now(),
-      updatedAt: asNumber(s.updatedAt) || Date.now(),
-    },
-  };
-}
-
-function trimString(value, max) {
-  if (typeof value !== 'string') return '';
-  return value.trim().slice(0, max);
-}
-
-function asNumber(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
 function createToken() {

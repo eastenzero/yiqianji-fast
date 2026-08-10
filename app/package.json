@@ -9,6 +9,8 @@
     "build": "tsc --noEmit -p tsconfig.build.json && vite build",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
     "android:add": "cap add android",
     "android:sync": "npm run build && cap sync android",
     "android:apk:debug": "node scripts/package-android-apk.mjs",
@@ -50,6 +52,7 @@
     "fflate": "^0.8.3",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "pica": "^10.0.2",
     "qrcode.react": "^4.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -58,21 +61,25 @@
     "recharts": "^3.8.1",
     "remotion": "4.0.450",
     "tailwind-merge": "^3.5.0",
+    "zod": "^4.4.3",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.3.4",
     "@tailwindcss/vite": "^4.1.14",
     "@types/node": "^22.14.0",
+    "@types/pica": "^9.0.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^5.0.4",
     "autoprefixer": "^10.4.21",
+    "fake-indexeddb": "^6.2.5",
     "playwright": "^1.59.1",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2",
     "vite": "^6.2.0",
-    "vite-plugin-pwa": "^0.21.1"
+    "vite-plugin-pwa": "^0.21.1",
+    "vitest": "^4.1.10"
   },
   "optionalDependencies": {
     "@remotion/compositor-win32-x64-msvc": "^4.0.450",
