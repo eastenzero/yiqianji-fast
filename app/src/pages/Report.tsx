@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router-dom';
 import {
@@ -46,6 +46,7 @@ import {
   acceptCloudConsent,
 } from '@/lib/config';
 import type { MedicalReport, ReportItem, VitalRecord } from '@/types';
+import demoReportUrl from '../../e2e/fixtures/demo-lab-report-clean.png?url';
 
 type VitalMetric = 'bp' | 'bg' | 'hr' | 'temp';
 
@@ -629,8 +630,9 @@ function ReportsTimelineCard({ reports }: { reports: MedicalReport[] }) {
 }
 
 export function ReportUploadPanel({ patientId }: { patientId: string }) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
+  const [showDemoPicker, setShowDemoPicker] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<MedicalReport | null>(null);
   const [pendingConsentFile, setPendingConsentFile] = useState<File | null>(null);
@@ -697,39 +699,51 @@ export function ReportUploadPanel({ patientId }: { patientId: string }) {
       setError(e instanceof Error ? e.message : '识别失败');
     } finally {
       setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const useDemoReport = async () => {
+    setError(null);
+    setLoadingDemo(true);
+    try {
+      const response = await fetch(demoReportUrl);
+      if (!response.ok) throw new Error('演示报告加载失败，请刷新页面后重试');
+      const blob = await response.blob();
+      const file = new File([blob], 'demo-lab-report-clean.png', {
+        type: blob.type || 'image/png',
+      });
+      setShowDemoPicker(false);
+      await onFile(file);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '演示报告加载失败');
+    } finally {
+      setLoadingDemo(false);
     }
   };
 
   return (
     <>
       <section className="bg-white rounded-3xl p-6 shadow-sm border border-surface-container">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-          capture="environment"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onFile(f);
-          }}
-        />
         <div className="flex items-start gap-4">
           <div className="w-12 h-12 rounded-2xl bg-primary-fixed text-primary flex items-center justify-center shrink-0">
             <FileImage className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface font-headline">上传检查报告</h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-lg font-bold text-on-surface font-headline">上传检查报告</h3>
+              <span className="rounded-full bg-primary-fixed px-2 py-0.5 text-[10px] font-bold text-primary">
+                答辩演示模式
+              </span>
+            </div>
             <p className="text-sm text-secondary mt-1 leading-relaxed">
-              拍照或选择检验报告，AI 会识别指标；异常与不确定项目需先核对。
+              网页已内置脱敏合成检验单，无需连接 U 盘或选择本地文件。
             </p>
           </div>
         </div>
 
         <button
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
+          onClick={() => setShowDemoPicker(true)}
+          disabled={uploading || loadingDemo}
           className={cn(
             'mt-5 w-full h-12 px-5 rounded-xl bg-gradient-medical text-white font-semibold shadow-lg active:scale-[0.98] transition flex items-center justify-center gap-2 disabled:opacity-60',
           )}
@@ -764,9 +778,17 @@ export function ReportUploadPanel({ patientId }: { patientId: string }) {
           </div>
         )}
         <p className="text-xs text-outline mt-4 leading-relaxed">
-          图片会先在本机压缩并移除 EXIF；完成识别后，可在「报告」页查看医生版概览。
+          点击后先预览测试样例；确认后执行真实 OCR，异常与不确定项目仍需人工核对。
         </p>
       </section>
+      {showDemoPicker && (
+        <DemoReportModal
+          imageUrl={demoReportUrl}
+          loading={loadingDemo}
+          onConfirm={() => void useDemoReport()}
+          onClose={() => setShowDemoPicker(false)}
+        />
+      )}
       {preview && <ReportReviewModal report={preview} onClose={() => setPreview(null)} />}
       {pendingConsentFile && (
         <CloudConsentModal
@@ -778,11 +800,87 @@ export function ReportUploadPanel({ patientId }: { patientId: string }) {
           }}
           onCancel={() => {
             setPendingConsentFile(null);
-            if (fileInputRef.current) fileInputRef.current.value = '';
           }}
         />
       )}
     </>
+  );
+}
+
+function DemoReportModal({
+  imageUrl,
+  loading,
+  onConfirm,
+  onClose,
+}: {
+  imageUrl: string;
+  loading: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-auto shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="px-6 py-4 bg-primary-fixed/50 flex items-center justify-between sticky top-0 backdrop-blur z-10">
+          <div>
+            <h3 className="font-bold text-primary font-headline">上传测试样例图片</h3>
+            <p className="text-xs text-secondary mt-0.5">网页内置 · 脱敏合成数据</p>
+          </div>
+          <button
+            onClick={onClose}
+            disabled={loading}
+            className="p-1.5 hover:bg-white/60 rounded-full transition disabled:opacity-50"
+            aria-label="关闭"
+          >
+            <X className="w-4 h-4 text-secondary" />
+          </button>
+        </header>
+        <div className="p-6 space-y-4">
+          <div className="rounded-2xl overflow-hidden border border-surface-container bg-surface-container-low">
+            <img
+              src={imageUrl}
+              alt="脱敏合成综合检验报告单测试样例"
+              className="w-full max-h-[48vh] object-contain"
+            />
+          </div>
+          <div className="rounded-xl bg-primary-fixed/35 p-3 text-xs text-secondary leading-relaxed">
+            这是一份专用于答辩的合成检验报告，不对应任何真实患者、医院或医疗结果。确认后会继续走真实 OCR 与人工核对流程。
+          </div>
+          <div className="flex gap-3">
+            <button
+              onClick={onClose}
+              disabled={loading}
+              className="flex-1 h-11 rounded-xl bg-surface-container text-secondary font-semibold hover:bg-surface-container-high transition disabled:opacity-50"
+            >
+              取消
+            </button>
+            <button
+              onClick={onConfirm}
+              disabled={loading}
+              className="flex-[1.7] h-11 rounded-xl bg-gradient-medical text-white font-semibold active:scale-[0.98] transition disabled:opacity-60 flex items-center justify-center gap-2"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  正在载入样例
+                </>
+              ) : (
+                <>
+                  <Upload className="w-4 h-4" />
+                  使用测试样例并识别
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
