@@ -1,6 +1,4 @@
 import { test, expect, type Page, type Route } from 'playwright/test';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /**
  * 医前记核心链路 E2E：
@@ -8,9 +6,6 @@ import { fileURLToPath } from 'node:url';
  *
  * 全部外部请求（DashScope 兼容端点、/api/share-summary）均由 page.route mock，不打真实网络。
  */
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE_IMAGE = path.join(__dirname, 'fixtures', 'report.jpg');
 
 const PATIENT_ID = 'p_test';
 /** 12 位短链 token（^[A-Za-z0-9_-]{12}$） */
@@ -299,7 +294,11 @@ test('上传报告 → 核对异常 → 带来源摘要 → 匿名分享 → 撤
   await page.goto('/record?type=report');
   const uploadButton = page.getByRole('button', { name: '上传报告' });
   await expect(uploadButton).toBeVisible();
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE_IMAGE);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await uploadButton.click();
+  await expect(page.getByText('上传测试样例图片', { exact: true })).toBeVisible();
+  await expect(page.getByAltText('脱敏合成综合检验报告单测试样例')).toBeVisible();
+  await page.getByRole('button', { name: '使用测试样例并识别' }).click();
 
   const modal = page.locator('div.fixed').filter({ hasText: '报告核对' });
   await expect(page.getByText('报告核对', { exact: true })).toBeVisible();
